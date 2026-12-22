@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DigiLocker verification</title>
+  <link rel="stylesheet" href="/static/css/main.css">
+</head>
+<body>
+<main class="narrow">
+  <h1>{{ "Verification failed" if error else "Identity verified" }}</h1>
+  <p>{{ error or "You can return to your complaint." }}</p>
+  {% if message.simulated %}<p class="note">Simulated for development. This does not count as identity verification.</p>{% endif %}
+  <button class="btn primary" id="back">Return to complaint</button>
+</main>
+<script>
+  const message = {{ message | tojson }};
+  function finish() {
+    if (window.opener && !window.opener.closed) {
+      window.opener.postMessage(message, window.location.origin);
+      window.close();
+    } else {
+      window.location.href = '/file';
+    }
+  }
+  document.getElementById('back').addEventListener('click', finish);
+  if (message.ok && window.opener) setTimeout(finish, 1200);
+</script>
+</body>
+</html>

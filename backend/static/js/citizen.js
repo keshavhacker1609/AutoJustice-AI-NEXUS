@@ -1,1062 +1,327 @@
-/**
- * AutoJustice AI NEXUS — Citizen Portal JS
- * Dual OTP Verification: Phone (SMS) + Email both required before form opens.
- * DigiLocker: optional Aadhaar verification (boosts trust score).
- */
+/* Complaint form: verify contact, collect details, upload evidence, submit. */
+import { initI18n, t } from '/static/js/i18n.js';
 
-// ── i18n (Phase 2) ────────────────────────────────────────────────────────────
-let _t = (key) => key;
-let _setLang = null;
-(async () => {
+const $ = (id) => document.getElementById(id);
+const MAX_MB = Number(document.body.dataset.maxMb);
+const MAX_FILES = Number(document.body.dataset.maxFiles);
+const DRAFT_KEY = 'complaint_draft';
+const DRAFT_FIELDS = ['name', 'contactPhone', 'address', 'date', 'location', 'description'];
+
+const state = { step: 1, emailToken: null, email: '', phoneToken: null, phone: '', digilockerToken: null, files: [], receipt: null };
+
+async function request(url, options = {}) {
+  let response;
   try {
-    const i18n = await import('/static/js/i18n.js');
-    _t = i18n.t;
-    _setLang = i18n.setLang;
-    i18n.initI18n();
-  } catch (e) { console.warn('[i18n] Failed to load:', e); }
-})();
-
-// ── Global State ──────────────────────────────────────────────────────────────
-let currentStep = 1;
-let selectedFiles = [];
-let submittedReportId = null;
-
-// Dual verification tokens
-let phoneOtpToken = null;       // Set after phone OTP verified
-let emailOtpToken = null;       // Set after email OTP verified
-let digilockerSessionToken = null; // Optional DigiLocker
-
-let verifiedPhone = null;
-let verifiedEmail = null;
-
-let phoneResendTimer = null;
-let emailResendTimer = null;
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// PHONE OTP (Step 1)
-// ═══════════════════════════════════════════════════════════════════════════════
-
-async function sendPhoneOTP() {
-  const input = document.getElementById('phoneNumber');
-  const phone = input ? input.value.trim() : '';
-
-  if (!phone || !/^[6-9]\d{9}$/.test(phone.replace(/\D/g, '').slice(-10))) {
-    if (input) input.style.borderColor = 'var(--red)';
-    showToast('Please enter a valid 10-digit Indian mobile number.', 'err');
-    if (input) input.focus();
-    return;
+    response = await fetch(url, options);
+  } catch {
+    throw new Error(t('err_offline'));
   }
-  if (input) input.style.borderColor = '';
+  const body = (response.headers.get('content-type') || '').includes('json') ? await response.json() : null;
+  if (!response.ok) {
+    const detail = body && typeof body.detail === 'string' ? body.detail : t('err_generic');
+    throw Object.assign(new Error(detail), { status: response.status });
+  }
+  return body;
+}
 
-  const btn = document.getElementById('sendPhoneOtpBtn');
-  btn.disabled = true;
-  btn.textContent = 'Sending...';
+const postJson = (url, data) => request(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
 
-  try {
-    const res = await fetch('/api/auth/send-otp', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ phone }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || 'Failed to send SMS OTP');
+/* Messages */
+function showMessage(text) {
+  $('message').textContent = text || '';
+  $('message').hidden = !text;
+  if (text) $('message').scrollIntoView({ block: 'center' });
+}
 
-    document.getElementById('phoneOtpEntryRow').style.display = 'block';
-    if (input) input.readOnly = true;
-    btn.style.display = 'none';
+function fieldError(input, text) {
+  const holder = input.closest('.field > div, .field') || input.parentElement;
+  const error = holder.querySelector('.field-error') || input.closest('.field').querySelector('.field-error');
+  input.setAttribute('aria-invalid', text ? 'true' : 'false');
+  if (error) {
+    error.textContent = text || '';
+    error.hidden = !text;
+  }
+  if (text) input.focus();
+  return !text;
+}
 
-    const d = document.getElementById('p0');
-    if (d) d.focus();
-    showToast('OTP sent via SMS! Check your messages.', 'ok');
-    _startCountdown('phoneResendTimer', 'phoneResendBtn', 60, 'phoneResendTimer_ref');
-
-  } catch (err) {
-    btn.disabled = false;
-    btn.textContent = 'Send OTP';
-    showToast(err.message, 'err');
+/* Steps */
+function goTo(step, focus = true) {
+  state.step = step;
+  document.querySelectorAll('[data-step]').forEach((s) => { s.hidden = Number(s.dataset.step) !== step; });
+  document.querySelectorAll('#steps li').forEach((li, i) => {
+    li.className = i + 1 < step ? 'done' : i + 1 === step ? 'current' : '';
+    if (i + 1 === step) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
+  });
+  showMessage('');
+  if (step === 5) buildReview();
+  if (focus) {
+    const heading = document.querySelector(`[data-step="${step}"] h2`);
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+    window.scrollTo({ top: 0 });
   }
 }
 
-async function verifyPhoneOTP() {
-  const digits = ['p0','p1','p2','p3','p4','p5'].map(id => {
-    const el = document.getElementById(id);
-    return el ? el.value.trim() : '';
-  });
-  const otp = digits.join('');
+const mobile = (value) => value.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '').replace(/^0(?=\d{10}$)/, '');
 
-  if (otp.length !== 6 || !/^\d{6}$/.test(otp)) {
-    showToast('Please enter the complete 6-digit OTP.', 'err');
-    const d = document.getElementById('p0');
-    if (d) d.focus();
-    return;
+const validators = {
+  1: () => Boolean(state.emailToken),
+  2: () => {
+    const phone = mobile($('contactPhone').value);
+    return fieldError($('name'), $('name').value.trim().length < 2 ? t('err_name_required') : '')
+      && fieldError($('contactPhone'), phone && !/^[6-9]\d{9}$/.test(phone) ? t('err_phone') : '');
+  },
+  3: () => {
+    const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    return fieldError($('date'), $('date').value > today ? t('err_date_future') : '')
+      && fieldError($('description'), $('description').value.trim().length < 20 ? t('err_desc_short') : '');
+  },
+  4: () => {
+    if (state.files.some((f) => f.checking)) { showMessage(t('err_files_checking')); return false; }
+    return true;
+  },
+};
+
+/* Contact verification */
+function setupVerification(kind, field) {
+  const input = $(kind), send = $(`${kind}Send`), codeField = $(`${kind}CodeField`), code = $(`${kind}Code`), verify = $(`${kind}Verify`);
+  if (!input) return;
+  let timer = null;
+
+  function waitToResend() {
+    let left = 60;
+    clearInterval(timer);
+    send.disabled = true;
+    const tick = () => {
+      send.textContent = left > 0 ? `${t('resend_in')} ${left}` : t('resend_otp_btn');
+      if (left-- <= 0) { clearInterval(timer); send.disabled = false; }
+    };
+    tick();
+    timer = setInterval(tick, 1000);
   }
 
-  const phone = document.getElementById('phoneNumber').value.trim();
-  const btn = document.getElementById('verifyPhoneOtpBtn');
-  btn.disabled = true;
-  btn.textContent = 'Verifying...';
-
-  try {
-    const res = await fetch('/api/auth/verify-otp', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ phone, otp }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || 'Verification failed');
-
-    phoneOtpToken = data.session_token;
-    verifiedPhone = phone;
-
-    // Collapse panel with done style
-    const panel = document.getElementById('dvp-phone');
-    if (panel) panel.classList.add('dv-done');
-    const doneMsg = document.getElementById('dvp-phone-done');
-    if (doneMsg) {
-      doneMsg.style.display = 'flex';
-      const sp = doneMsg.querySelector('.dv-done-num');
-      if (sp) sp.textContent = '+91 ' + phone.replace(/\D/g,'').slice(-10);
+  send.addEventListener('click', async () => {
+    const value = kind === 'phone' ? mobile(input.value) : input.value.trim();
+    const valid = kind === 'phone' ? /^[6-9]\d{9}$/.test(value) : /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(value);
+    if (!fieldError(input, valid ? '' : t(kind === 'phone' ? 'err_phone' : 'err_email_invalid'))) return;
+    send.disabled = true;
+    try {
+      await postJson('/api/auth/send-otp', { [field]: value });
+      input.readOnly = true;
+      codeField.hidden = false;
+      code.value = '';
+      code.focus();
+      waitToResend();
+    } catch (error) {
+      send.disabled = false;
+      fieldError(input, error.message);
     }
-
-    // Update checklist
-    const chk = document.getElementById('dv-check-phone');
-    if (chk) { chk.textContent = '✓'; chk.style.color = '#16a34a'; }
-    const lbl = document.getElementById('dv-check-phone-label');
-    if (lbl) lbl.style.color = '#16a34a';
-
-    showToast('Mobile number verified', 'ok');
-    _checkBothVerified();
-
-  } catch (err) {
-    btn.disabled = false;
-    btn.textContent = 'Verify OTP';
-    showToast(err.message, 'err');
-    document.querySelectorAll('.phone-otp-digit').forEach(el => {
-      el.style.borderColor = 'var(--red)';
-      setTimeout(() => { el.style.borderColor = ''; }, 1500);
-    });
-  }
-}
-
-async function resendPhoneOTP() {
-  const btn = document.getElementById('phoneResendBtn');
-  if (btn && btn.disabled) return;
-  const phone = document.getElementById('phoneNumber').value.trim();
-  if (btn) btn.disabled = true;
-
-  try {
-    const res = await fetch('/api/auth/send-otp', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ phone }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || 'Failed to resend OTP');
-
-    ['p0','p1','p2','p3','p4','p5'].forEach(id => {
-      const el = document.getElementById(id);
-      if (el) el.value = '';
-    });
-    const d = document.getElementById('p0');
-    if (d) d.focus();
-    showToast('New SMS OTP sent!', 'ok');
-    _startCountdown('phoneResendTimer', 'phoneResendBtn', 60, 'phoneResendTimer_ref');
-  } catch (err) {
-    showToast(err.message, 'err');
-    if (btn) btn.disabled = false;
-  }
-}
-
-function resetPhoneOtpFlow() {
-  const input = document.getElementById('phoneNumber');
-  if (input) { input.readOnly = false; input.value = ''; input.focus(); }
-  const entryRow = document.getElementById('phoneOtpEntryRow');
-  if (entryRow) entryRow.style.display = 'none';
-  const sendBtn = document.getElementById('sendPhoneOtpBtn');
-  if (sendBtn) { sendBtn.style.display = ''; sendBtn.disabled = false; sendBtn.textContent = 'Send OTP'; }
-  ['p0','p1','p2','p3','p4','p5'].forEach(id => {
-    const el = document.getElementById(id);
-    if (el) el.value = '';
   });
-}
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// EMAIL OTP (Step 2)
-// ═══════════════════════════════════════════════════════════════════════════════
-
-async function sendOTP() {
-  const emailInput = document.getElementById('otpEmail');
-  const email = emailInput ? emailInput.value.trim() : '';
-
-  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    if (emailInput) emailInput.style.borderColor = 'var(--red)';
-    showToast('Please enter a valid email address.', 'err');
-    if (emailInput) emailInput.focus();
-    return;
-  }
-  if (emailInput) emailInput.style.borderColor = '';
-
-  const btn = document.getElementById('sendOtpBtn');
-  btn.disabled = true;
-  btn.textContent = 'Sending...';
-
-  try {
-    const res = await fetch('/api/auth/send-otp', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || 'Failed to send OTP');
-
-    document.getElementById('otpEntryRow').style.display = 'block';
-    if (emailInput) emailInput.readOnly = true;
-    btn.style.display = 'none';
-
-    const d = document.getElementById('d0');
-    if (d) d.focus();
-    showToast('OTP sent! Check your inbox (and spam folder).', 'ok');
-    _startCountdown('resendTimer', 'resendBtn', 60, 'emailResendTimer_ref');
-
-  } catch (err) {
-    btn.disabled = false;
-    btn.textContent = 'Send OTP';
-    showToast(err.message, 'err');
-  }
-}
-
-async function verifyOTP() {
-  const digits = ['d0','d1','d2','d3','d4','d5'].map(id => {
-    const el = document.getElementById(id);
-    return el ? el.value.trim() : '';
-  });
-  const otp = digits.join('');
-
-  if (otp.length !== 6 || !/^\d{6}$/.test(otp)) {
-    showToast('Please enter the complete 6-digit OTP.', 'err');
-    const d = document.getElementById('d0');
-    if (d) d.focus();
-    return;
-  }
-
-  const email = document.getElementById('otpEmail').value.trim();
-  const btn = document.getElementById('verifyOtpBtn');
-  btn.disabled = true;
-  btn.textContent = 'Verifying...';
-
-  try {
-    const res = await fetch('/api/auth/verify-otp', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, otp }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || 'Verification failed');
-
-    emailOtpToken = data.session_token;
-    verifiedEmail = email;
-
-    // Collapse panel with done style
-    const panel = document.getElementById('dvp-email');
-    if (panel) panel.classList.add('dv-done');
-    const doneMsg = document.getElementById('dvp-email-done');
-    if (doneMsg) {
-      doneMsg.style.display = 'flex';
-      const sp = doneMsg.querySelector('.dv-done-email');
-      if (sp) sp.textContent = email;
+  verify.addEventListener('click', async () => {
+    const value = kind === 'phone' ? mobile(input.value) : input.value.trim();
+    if (!fieldError(code, /^\d{6}$/.test(code.value.trim()) ? '' : t('err_otp_required'))) return;
+    verify.disabled = true;
+    try {
+      const result = await postJson('/api/auth/verify-otp', { [field]: value, otp: code.value.trim() });
+      clearInterval(timer);
+      state[`${kind}Token`] = result.session_token;
+      state[kind] = value;
+      codeField.hidden = true;
+      $(`${kind}Field`).hidden = true;
+      $(`${kind}Done`).textContent = `${value} ${t('verified')}`;
+      $(`${kind}Done`).hidden = false;
+      if (kind === 'phone') { $('contactPhone').value = value; $('contactPhone').readOnly = true; }
+      if (kind === 'email') { $('verifyNext').disabled = false; $('verifyNext').focus(); }
+    } catch (error) {
+      fieldError(code, error.message);
+    } finally {
+      verify.disabled = false;
     }
-
-    // Update checklist
-    const chk = document.getElementById('dv-check-email');
-    if (chk) { chk.textContent = '✓'; chk.style.color = '#16a34a'; }
-    const lbl = document.getElementById('dv-check-email-label');
-    if (lbl) lbl.style.color = '#16a34a';
-
-    showToast('Email verified', 'ok');
-    _checkBothVerified();
-
-  } catch (err) {
-    btn.disabled = false;
-    btn.textContent = 'Verify OTP';
-    showToast(err.message, 'err');
-    document.querySelectorAll('.otp-digit').forEach(el => {
-      el.style.borderColor = 'var(--red)';
-      setTimeout(() => { el.style.borderColor = ''; }, 1500);
-    });
-  }
+  });
+  code.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); verify.click(); } });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !send.disabled) { e.preventDefault(); send.click(); } });
 }
 
-async function resendOTP() {
-  const btn = document.getElementById('resendBtn');
-  if (btn && btn.disabled) return;
-  const email = document.getElementById('otpEmail').value.trim();
-  if (btn) btn.disabled = true;
-
-  try {
-    const res = await fetch('/api/auth/send-otp', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || 'Failed to resend OTP');
-
-    ['d0','d1','d2','d3','d4','d5'].forEach(id => {
-      const el = document.getElementById(id);
-      if (el) el.value = '';
-    });
-    const d = document.getElementById('d0');
-    if (d) d.focus();
-    showToast('New OTP sent!', 'ok');
-    _startCountdown('resendTimer', 'resendBtn', 60, 'emailResendTimer_ref');
-  } catch (err) {
-    showToast(err.message, 'err');
-    if (btn) btn.disabled = false;
-  }
+function resetEmail() {
+  state.emailToken = null;
+  $('email').readOnly = false;
+  $('emailField').hidden = false;
+  $('emailCodeField').hidden = true;
+  $('emailDone').hidden = true;
+  $('verifyNext').disabled = true;
+  $('email').focus();
 }
 
-function resetOtpFlow() {
-  const emailInput = document.getElementById('otpEmail');
-  if (emailInput) { emailInput.readOnly = false; emailInput.value = ''; emailInput.focus(); }
-  const entryRow = document.getElementById('otpEntryRow');
-  if (entryRow) entryRow.style.display = 'none';
-  const sendBtn = document.getElementById('sendOtpBtn');
-  if (sendBtn) { sendBtn.style.display = ''; sendBtn.disabled = false; sendBtn.textContent = 'Send OTP'; }
-  ['d0','d1','d2','d3','d4','d5'].forEach(id => {
-    const el = document.getElementById(id);
-    if (el) el.value = '';
+function setupDigilocker() {
+  if (!$('digilocker')) return;
+  $('digilocker').addEventListener('click', async () => {
+    const popup = window.open('', 'digilocker', 'width=520,height=680');
+    try {
+      const { auth_url: url } = await request('/api/digilocker/auth-url');
+      if (popup) popup.location = url; else window.location.href = url;
+    } catch (error) {
+      if (popup) popup.close();
+      showMessage(error.message);
+    }
+  });
+  window.addEventListener('message', (event) => {
+    if (event.origin !== window.location.origin || !event.data || event.data.type !== 'digilocker') return;
+    if (!event.data.ok) { showMessage(t('err_generic')); return; }
+    state.digilockerToken = event.data.session_token;
+    $('digilocker').hidden = true;
+    $('digilockerDone').textContent = `${event.data.name} ${t('verified')}`;
+    $('digilockerDone').hidden = false;
+    if (!$('name').value) $('name').value = event.data.simulated ? '' : event.data.name;
   });
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// DUAL VERIFICATION CHECK
-// ═══════════════════════════════════════════════════════════════════════════════
-
-function _checkBothVerified() {
-  const phoneOk = !!phoneOtpToken;
-  const emailOk = !!emailOtpToken;
-
-  // Update checklist badges
-  const phoneBadge = document.getElementById('dv-badge-phone');
-  const emailBadge = document.getElementById('dv-badge-email');
-  if (phoneBadge) {
-    phoneBadge.textContent = phoneOk ? 'Verified' : 'OPTIONAL';
-    phoneBadge.style.background = phoneOk ? '#dcfce7' : '#fef9c3';
-    phoneBadge.style.color = phoneOk ? '#166534' : '#854d0e';
-  }
-  if (emailBadge) {
-    emailBadge.textContent = emailOk ? 'Verified' : 'REQUIRED';
-    emailBadge.style.background = emailOk ? '#dcfce7' : '#fee2e2';
-    emailBadge.style.color = emailOk ? '#166534' : '#991b1b';
-  }
-
-  const btn = document.getElementById('dv-proceed-btn');
-  if (btn) {
-    // Only email OTP is required; phone OTP is optional
-    btn.disabled = !emailOk;
-    if (emailOk) {
-      btn.textContent = phoneOk
-        ? 'Both Verified — Continue to Complaint Form →'
-        : 'Email Verified — Continue to Complaint Form →';
-      btn.style.background = '#16a34a';
-    }
-  }
-}
-
-function proceedWithBothVerified() {
-  if (!emailOtpToken) {
-    showToast('Email verification is required to proceed.', 'err');
-    return;
-  }
-
-  // Hide verification section, show form
-  const dvSection = document.getElementById('dv-section');
-  if (dvSection) dvSection.style.display = 'none';
-  const formSection = document.getElementById('formSection');
-  if (formSection) formSection.style.display = 'block';
-
-  // Pre-fill phone and email in form
-  const phoneField = document.getElementById('complainant_phone');
-  if (phoneField && verifiedPhone) {
-    phoneField.value = verifiedPhone;
-    phoneField.readOnly = true;
-  }
-  const emailField = document.getElementById('complainant_email');
-  if (emailField && verifiedEmail) {
-    emailField.value = verifiedEmail;
-    emailField.readOnly = true;
-  }
-
-  showToast('Identity verified! Please fill in your complaint details.', 'ok');
-  window.scrollTo({ top: 0, behavior: 'smooth' });
-}
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// DIGILOCKER (Optional)
-// ═══════════════════════════════════════════════════════════════════════════════
-
-function toggleDigiLockerPanel() {
-  const body = document.getElementById('dv-opt-body');
-  const arrow = document.getElementById('dv-opt-arrow');
-  if (!body) return;
-  const isOpen = body.style.display !== 'none';
-  body.style.display = isOpen ? 'none' : 'block';
-  if (arrow) arrow.textContent = isOpen ? '›' : '⌄';
-}
-
-function openDigiLockerPopup() {
-  fetch('/api/digilocker/auth-url')
-    .then(r => r.json())
-    .then(d => {
-      if (d.auth_url) {
-        const popup = window.open(d.auth_url, 'DigiLocker', 'width=500,height=650,scrollbars=yes');
-        window._digiLockerPopup = popup;
-        // Poll for callback
-        const poll = setInterval(() => {
-          try {
-            if (popup.closed) {
-              clearInterval(poll);
-              return;
-            }
-            const url = popup.location.href;
-            if (url && url.includes('/api/digilocker/callback')) {
-              clearInterval(poll);
-              popup.close();
-              showToast('DigiLocker verification in progress...', 'ok');
-            }
-          } catch (_) { /* cross-origin — ignore */ }
-        }, 500);
-      } else {
-        showToast(d.message || 'DigiLocker not configured yet.', 'err');
-      }
-    })
-    .catch(() => showToast('DigiLocker service unavailable.', 'err'));
-}
-
-// Called from DigiLocker callback (postMessage)
-window.addEventListener('message', (event) => {
-  if (event.data && event.data.type === 'digilocker_verified') {
-    digilockerSessionToken = event.data.session_token;
-    const btn = document.getElementById('dlVerifyBtn');
-    if (btn) { btn.textContent = 'Aadhaar Verified'; btn.disabled = true; btn.style.background = '#16a34a'; }
-    showToast('Aadhaar verified via DigiLocker', 'ok');
-  }
-});
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// COUNTDOWN TIMER (shared)
-// ═══════════════════════════════════════════════════════════════════════════════
-
-const _timerRefs = {};
-
-function _startCountdown(timerElId, btnId, seconds, refKey) {
-  if (_timerRefs[refKey]) clearInterval(_timerRefs[refKey]);
-
-  let remaining = seconds;
-  const timerEl = document.getElementById(timerElId);
-  const btn = document.getElementById(btnId);
-  if (btn) btn.disabled = true;
-  if (timerEl) timerEl.textContent = remaining;
-
-  _timerRefs[refKey] = setInterval(() => {
-    remaining -= 1;
-    if (timerEl) timerEl.textContent = remaining;
-    if (remaining <= 0) {
-      clearInterval(_timerRefs[refKey]);
-      _timerRefs[refKey] = null;
-      if (btn) btn.disabled = false;
-    }
-  }, 1000);
-}
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// OTP DIGIT AUTO-TAB
-// ═══════════════════════════════════════════════════════════════════════════════
-
-function _setupOtpDigits(selector, verifyFn) {
-  const digits = document.querySelectorAll(selector);
-  digits.forEach((input, idx) => {
-    input.addEventListener('input', (e) => {
-      const val = e.target.value.replace(/\D/g, '');
-      e.target.value = val.slice(-1);
-      if (val && idx < digits.length - 1) digits[idx + 1].focus();
-      if (idx === digits.length - 1 && val) verifyFn();
-    });
-    input.addEventListener('keydown', (e) => {
-      if (e.key === 'Backspace' && !e.target.value && idx > 0) digits[idx - 1].focus();
-      if (e.key === 'ArrowLeft'  && idx > 0) digits[idx - 1].focus();
-      if (e.key === 'ArrowRight' && idx < digits.length - 1) digits[idx + 1].focus();
-    });
-    input.addEventListener('paste', (e) => {
-      e.preventDefault();
-      const pasted = (e.clipboardData || window.clipboardData).getData('text').replace(/\D/g, '');
-      pasted.split('').slice(0, 6).forEach((ch, i) => { if (digits[i]) digits[i].value = ch; });
-      const next = Math.min(pasted.length, digits.length - 1);
-      digits[next].focus();
-      if (pasted.length >= 6) verifyFn();
-    });
-  });
-}
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// STEP NAVIGATION
-// ═══════════════════════════════════════════════════════════════════════════════
-
-function goToStep(step) {
-  if (step === 2 && !validateStep1()) return;
-  if (step === 3 && !validateStep2()) return;
-  if (step === 4) buildReview();
-
-  document.querySelectorAll('.form-step').forEach(el => el.classList.remove('active'));
-  const target = document.getElementById(`formStep${step}`);
-  if (target) target.classList.add('active');
-  currentStep = step;
-
-  for (let i = 1; i <= 4; i++) {
-    const stepEl = document.getElementById(`step-${i}`);
-    if (!stepEl) continue;
-    stepEl.classList.remove('active', 'done');
-    if (i < step)  stepEl.classList.add('done');
-    if (i === step) stepEl.classList.add('active');
-  }
-  for (let i = 1; i <= 3; i++) {
-    const line = document.getElementById(`line-${i}`);
-    if (line) line.classList.toggle('done', i < step);
-  }
-  window.scrollTo({ top: 0, behavior: 'smooth' });
-}
-
-function validateStep1() {
-  const name = document.getElementById('complainant_name')?.value.trim();
-  if (!name || name.length < 2) {
-    showToast('Please enter your full name.', 'err');
-    document.getElementById('complainant_name')?.focus();
-    return false;
-  }
-  return true;
-}
-
-function validateStep2() {
-  const desc = document.getElementById('incident_description')?.value.trim();
-  if (!desc || desc.length < 20) {
-    showToast('Please describe the incident in at least 20 characters.', 'err');
-    document.getElementById('incident_description')?.focus();
-    return false;
-  }
-  return true;
-}
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// LIVE STATS
-// ═══════════════════════════════════════════════════════════════════════════════
-
-async function loadLiveStats() {
-  try {
-    const res  = await fetch('/api/dashboard/live-stats');
-    if (!res.ok) return;
-    const data = await res.json();
-    _setText('statTotal',   data.total_reports_processed?.toLocaleString('en-IN'));
-    _setText('statFirs',    data.firs_auto_generated?.toLocaleString('en-IN'));
-    _setText('statToday',   data.reports_today?.toLocaleString('en-IN'));
-    _setText('statFake',    data.fake_blocked?.toLocaleString('en-IN'));
-    _setText('tickerTotal', data.total_reports_processed?.toLocaleString('en-IN'));
-  } catch (_) {}
-}
-
-function _setText(id, val) {
-  const el = document.getElementById(id);
-  if (el && val != null) el.textContent = val;
-}
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// CHARACTER COUNTER
-// ═══════════════════════════════════════════════════════════════════════════════
-
-function _setupCharCounter() {
-  const desc    = document.getElementById('incident_description');
-  const counter = document.getElementById('desc-counter');
-  if (!desc || !counter) return;
-  desc.addEventListener('input', () => {
-    const len = desc.value.length;
-    if (len < 20) {
-      counter.textContent = `${20 - len} more characters needed`;
-      counter.style.color = 'var(--red)';
+/* Evidence */
+async function addFiles(list) {
+  showMessage('');
+  for (const file of list) {
+    if (state.files.some((f) => f.file.name === file.name && f.file.size === file.size)) continue;
+    if (state.files.length >= MAX_FILES) { showMessage(`${t('err_too_many_files')} ${MAX_FILES}`); break; }
+    const entry = { file, checking: true, problem: '' };
+    state.files.push(entry);
+    renderFiles();
+    if (file.size > MAX_MB * 1024 * 1024) {
+      entry.problem = `${t('err_file_size')} ${MAX_MB} MB`;
     } else {
-      counter.innerHTML = `&#10003; ${len} characters`;
-      counter.style.color = 'var(--success)';
-    }
-  });
-}
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// FILE UPLOAD DROPZONE
-// ═══════════════════════════════════════════════════════════════════════════════
-
-function setupDropzone() {
-  const dropzone = document.getElementById('dropzone');
-  const fileInput = document.getElementById('evidence_files');
-  if (!dropzone || !fileInput) return;
-
-  dropzone.addEventListener('dragover', e => { e.preventDefault(); dropzone.classList.add('dragover'); });
-  dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
-  dropzone.addEventListener('drop', e => { e.preventDefault(); dropzone.classList.remove('dragover'); _addFiles(e.dataTransfer.files); });
-  fileInput.addEventListener('change', () => _addFiles(fileInput.files));
-}
-
-async function _addFiles(files) {
-  const MAX_MB  = 25;
-  const ALLOWED = ['.jpg','.jpeg','.png','.gif','.bmp','.tiff','.pdf','.txt'];
-
-  for (const file of Array.from(files)) {
-    const ext = '.' + file.name.split('.').pop().toLowerCase();
-    if (!ALLOWED.includes(ext)) { showToast(`"${file.name}" is not a supported file type.`, 'err'); continue; }
-    if (file.size > MAX_MB * 1024 * 1024) { showToast(`"${file.name}" exceeds the 25 MB limit.`, 'err'); continue; }
-    if (selectedFiles.find(f => (f.file||f).name === file.name && (f.file||f).size === file.size)) continue;
-
-    const entry = { file, status: 'validating', warning: null };
-    selectedFiles.push(entry);
-    _renderFileList();
-
-    try {
-      const fd = new FormData();
-      fd.append('file', file);
-      const res = await fetch('/api/reports/validate-evidence', { method: 'POST', body: fd });
-      const data = await res.json();
-      if (data.blocked) {
-        selectedFiles = selectedFiles.filter(e => e !== entry);
-        _renderFileList();
-        _showFileError(file.name, data.warnings[0]);
-        continue;
-      } else if (data.warnings && data.warnings.length > 0) {
-        entry.status = 'warning'; entry.warning = data.warnings[0];
-      } else {
-        entry.status = 'ok';
-      }
-    } catch (_) { entry.status = 'ok'; }
-    _renderFileList();
-  }
-}
-
-function _showFileError(filename, message) {
-  const container = document.getElementById('fileList');
-  if (!container) return;
-  const errEl = document.createElement('div');
-  errEl.style.cssText = 'background:#fef2f2;border:1px solid #fca5a5;border-left:4px solid var(--red);padding:10px 14px;border-radius:3px;margin-bottom:8px;font-size:12px;color:#7f1d1d';
-  errEl.innerHTML = `<strong>File rejected: ${escapeHtml(filename)}</strong><br>${escapeHtml(message)}`;
-  container.insertBefore(errEl, container.firstChild);
-  setTimeout(() => errEl.remove(), 8000);
-}
-
-function _renderFileList() {
-  const container = document.getElementById('fileList');
-  if (!container) return;
-  container.innerHTML = '';
-  selectedFiles.forEach((entry, idx) => {
-    const file   = entry.file || entry;
-    const status = entry.status || 'ok';
-    const warning = entry.warning || null;
-    const sizeMB = (file.size / (1024 * 1024)).toFixed(2);
-    const statusIcon = status === 'validating' ? '<span style="color:var(--gray-400);font-size:11px">Checking...</span>'
-                     : status === 'warning'    ? '<span style="color:var(--saffron);font-size:11px;font-weight:600">&#9888; Warning</span>'
-                     : '<span style="color:var(--success);font-size:11px">&#10003; Valid</span>';
-    const item = document.createElement('div');
-    item.className = 'file-item';
-    item.style.cssText = status === 'warning' ? 'border-color:#fcd34d;background:#fffbeb;flex-wrap:wrap' : 'flex-wrap:wrap';
-    item.innerHTML = `
-      <span class="fname" style="flex:1">&#128196; ${escapeHtml(file.name)}</span>
-      <span class="fsize">${sizeMB} MB</span>
-      ${statusIcon}
-      <span class="frem" onclick="removeFile(${idx})" title="Remove">&times;</span>
-      ${warning ? `<div style="width:100%;font-size:11px;color:#78350f;margin-top:6px;padding-top:6px;border-top:1px solid #fcd34d">&#9888; ${escapeHtml(warning)}</div>` : ''}
-    `;
-    container.appendChild(item);
-  });
-}
-
-function removeFile(idx) { selectedFiles.splice(idx, 1); _renderFileList(); }
-function _getActualFiles() { return selectedFiles.map(e => e.file || e); }
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// REVIEW BUILDER
-// ═══════════════════════════════════════════════════════════════════════════════
-
-function buildReview() {
-  const fields = {
-    'Full Name':     document.getElementById('complainant_name')?.value,
-    'Mobile':        document.getElementById('complainant_phone')?.value || '—',
-    'Email':         document.getElementById('complainant_email')?.value || '—',
-    'Address':       document.getElementById('complainant_address')?.value || '—',
-    'Incident Date': document.getElementById('incident_date')?.value || '—',
-    'Location':      document.getElementById('incident_location')?.value || '—',
-  };
-  const desc      = document.getElementById('incident_description')?.value || '';
-  const fileCount = selectedFiles.length;
-  const actualFiles = _getActualFiles();
-  const rows = Object.entries(fields).map(([k, v]) =>
-    `<tr><td>${escapeHtml(k)}</td><td>${escapeHtml(v || '—')}</td></tr>`
-  ).join('');
-  document.getElementById('reviewContent').innerHTML = `
-    <table class="review-table" style="margin-bottom:14px">${rows}</table>
-    <div style="margin-bottom:12px">
-      <div style="font-size:11px;color:var(--gray-400);font-weight:600;text-transform:uppercase;margin-bottom:6px">Incident Description</div>
-      <div style="background:var(--gray-50);border:1px solid var(--gray-200);padding:12px 14px;border-radius:3px;font-size:13px;line-height:1.7">${escapeHtml(desc)}</div>
-    </div>
-    <div style="background:var(--gov-blue-lt);border:1px solid #c3d4e8;padding:10px 14px;border-radius:3px;font-size:12px;color:var(--gov-blue)">
-      <strong>${fileCount} evidence file${fileCount !== 1 ? 's' : ''} attached</strong>
-      ${fileCount > 0 ? ' — ' + actualFiles.map(f => escapeHtml(f.name)).join(', ') : ''}
-    </div>`;
-}
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// FORM SUBMISSION
-// ═══════════════════════════════════════════════════════════════════════════════
-
-/**
- * Poll /api/health every 5 s until the server responds with 200.
- * Returns true when ready, false after 90 s timeout.
- * Handles Render free tier cold starts which take 30-60 s.
- */
-async function _waitForServer() {
-  const MAX_MS  = 90000;   // 90 s total wait
-  const POLL_MS = 5000;    // try every 5 s
-  const start   = Date.now();
-  let elapsed   = 0;
-
-  while (elapsed < MAX_MS) {
-    try {
-      const res = await fetch('/api/health', { signal: AbortSignal.timeout(8000) });
-      if (res.ok) return true;   // server is up and healthy
-    } catch (_) {}
-
-    elapsed = Date.now() - start;
-    const secs = Math.round(elapsed / 1000);
-    if (elapsed < MAX_MS) {
-      setLoadingText(`Server waking up… ${secs}s (this can take up to 60s on first load)`);
-      await new Promise(r => setTimeout(r, POLL_MS));
-    }
-  }
-  return false;
-}
-
-function setupFormSubmit() {
-  const form = document.getElementById('reportForm');
-  if (!form) return;
-
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-
-    // Email OTP is required; phone OTP is optional
-    if (!emailOtpToken) {
-      showToast('Email verification is required.', 'err');
-      return;
-    }
-
-    const submitBtn = document.getElementById('submitBtn');
-    submitBtn.disabled = true;
-    showLoading(true, 'Connecting to server...');
-
-    // Pre-warm: keep pinging until server is ready (handles Render's 30-60s cold start)
-    showLoading(true, 'Connecting to server...');
-    const serverReady = await _waitForServer();
-    if (!serverReady) {
-      showLoading(false);
-      submitBtn.disabled = false;
-      showToast('Server is unavailable right now. Please try again in 2 minutes.', 'err');
-      return;
-    }
-
-    showLoading(true, 'Uploading your complaint...');
-
-    const formData = new FormData();
-
-    // Attach BOTH OTP session tokens
-    formData.append('phone_otp_token',   phoneOtpToken);
-    formData.append('otp_session_token', emailOtpToken);
-    if (digilockerSessionToken) formData.append('digilocker_session_token', digilockerSessionToken);
-
-    formData.append('complainant_name',     document.getElementById('complainant_name').value);
-    formData.append('incident_description', document.getElementById('incident_description').value);
-    formData.append('complainant_phone',    document.getElementById('complainant_phone').value || '');
-    formData.append('complainant_email',    document.getElementById('complainant_email').value || '');
-    formData.append('complainant_address',  document.getElementById('complainant_address').value || '');
-    formData.append('incident_date',        document.getElementById('incident_date').value || '');
-    formData.append('incident_location',    document.getElementById('incident_location').value || '');
-    _getActualFiles().forEach(file => formData.append('evidence_files', file));
-
-    const loadingSteps = [
-      [800,  'Running OCR on evidence files...'],
-      [1600, 'AI semantic analysis in progress...'],
-      [2400, 'Running fake report detection...'],
-      [3200, 'Extracting entities for Complaint Report...'],
-      [4000, 'Generating Complaint Report PDF...'],
-    ];
-    loadingSteps.forEach(([delay, msg]) => setTimeout(() => setLoadingText(msg), delay));
-
-    // Submit with auto-retry — if server is starting up (503/502) retry up to 3×
-    const MAX_RETRIES = 3;
-    let lastErr = null;
-
-    for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
       try {
-        if (attempt > 1) {
-          showLoading(true, `Server starting up… retrying (${attempt}/${MAX_RETRIES})`);
-          await new Promise(r => setTimeout(r, 30000)); // wait 30 s before retry
-        }
-
-        const response = await fetch('/api/reports/submit', { method: 'POST', body: formData });
-
-        if (response.status === 503 || response.status === 502) {
-          // Server not ready — retry
-          lastErr = new Error(`Server not ready (${response.status}). Retrying…`);
-          continue;
-        }
-
-        if (!response.ok) {
-          // Real error — parse and show immediately, no retry
-          let detail = `Server error (${response.status}). Please try again.`;
-          try {
-            const text = await response.text();
-            if (text && text.trim().startsWith('{')) {
-              const errJson = JSON.parse(text);
-              detail = errJson.detail || detail;
-            }
-          } catch (_) {}
-          throw new Error(detail);
-        }
-
-        const data = await response.json();
-        showLoading(false);
-        displayResult(data);
-        submittedReportId = data.id;
-        lastErr = null;
-        break; // success
-
-      } catch (err) {
-        if (err.message && err.message.includes('Retrying')) {
-          lastErr = err;
-          continue;
-        }
-        // Non-retriable error
-        showLoading(false);
-        submitBtn.disabled = false;
-        showToast('Submission failed: ' + err.message, 'err');
-        lastErr = null;
-        break;
-      }
+        // The first bytes are enough to check the type; the full file goes up once, on submit.
+        const form = new FormData();
+        form.append('file', file.slice(0, 2048), file.name);
+        const result = await request('/api/reports/validate-evidence', { method: 'POST', body: form });
+        entry.problem = result.valid ? '' : result.problem;
+      } catch { /* checked again on submit */ }
     }
-
-    if (lastErr) {
-      // All retries exhausted
-      showLoading(false);
-      submitBtn.disabled = false;
-      showToast('Server is temporarily unavailable. Please wait 1 minute and try again.', 'err');
-    }
-  });
+    entry.checking = false;
+    renderFiles();
+  }
+  $('files').value = '';
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// RESULT DISPLAY
-// ═══════════════════════════════════════════════════════════════════════════════
+function renderFiles() {
+  $('fileList').replaceChildren(...state.files.map((entry) => {
+    const item = document.createElement('li');
+    const name = Object.assign(document.createElement('span'), { className: 'name', textContent: entry.file.name });
+    if (entry.problem) name.append(Object.assign(document.createElement('div'), { className: 'field-error', textContent: `${t('will_not_send')} ${entry.problem}` }));
+    const size = Object.assign(document.createElement('span'), { className: 'muted nowrap', textContent: entry.checking ? t('checking') : formatSize(entry.file.size) });
+    const remove = Object.assign(document.createElement('button'), { type: 'button', className: 'btn link', textContent: t('remove') });
+    remove.setAttribute('aria-label', `${t('remove')} ${entry.file.name}`);
+    remove.addEventListener('click', () => { state.files = state.files.filter((f) => f !== entry); renderFiles(); });
+    item.append(name, size, remove);
+    return item;
+  }));
+}
 
-function displayResult(data) {
-  document.getElementById('reportForm').style.display = 'none';
-  const stepProgress = document.querySelector('.step-progress');
-  if (stepProgress) stepProgress.style.display = 'none';
-  document.getElementById('result-section').style.display = 'block';
+const formatSize = (bytes) => bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+const usableFiles = () => state.files.filter((f) => !f.problem).map((f) => f.file);
 
-  submittedReportId = data.id;
-  _applyResultData(data);
+/* Review and submit */
+function buildReview() {
+  const rows = [
+    ['full_name', $('name').value], ['email_label', state.email], ['mobile_label', $('contactPhone').value], ['address_label', $('address').value],
+    ['incident_date_label', $('date').value], ['incident_location_label', $('location').value], ['desc_label', $('description').value.trim()],
+    ['step_evidence', usableFiles().map((f) => f.name).join('\n')],
+  ];
+  $('review').replaceChildren(...rows.flatMap(([label, value]) => [
+    Object.assign(document.createElement('dt'), { textContent: t(label) }),
+    Object.assign(document.createElement('dd'), { textContent: value || t('not_given') }),
+  ]));
+}
 
-  document.querySelector('.result-wrap')?.scrollIntoView({ behavior: 'smooth' });
+async function submit(event) {
+  event.preventDefault();
+  if (state.step !== 5) return;
+  if (!$('declare').checked) { showMessage(t('err_declare')); return; }
+  const form = new FormData();
+  form.append('otp_session_token', state.emailToken);
+  if (state.phoneToken) form.append('phone_otp_token', state.phoneToken);
+  if (state.digilockerToken) form.append('digilocker_session_token', state.digilockerToken);
+  form.append('complainant_name', $('name').value.trim());
+  form.append('complainant_phone', mobile($('contactPhone').value));
+  form.append('complainant_address', $('address').value.trim());
+  form.append('incident_date', $('date').value);
+  form.append('incident_location', $('location').value.trim());
+  form.append('incident_description', $('description').value.trim());
+  usableFiles().forEach((file) => form.append('evidence_files', file));
 
-  // If still PROCESSING, poll until AI analysis is complete
-  if (!data.risk_level || data.status === 'PROCESSING') {
-    _pollForAnalysis(data.case_number, data.id);
-  } else if (data.case_number) {
-    _pollForFir(data.case_number, data.id);
+  const button = $('submit');
+  button.disabled = true;
+  button.textContent = t('submitting');
+  showMessage('');
+  try {
+    state.receipt = await request('/api/reports/submit', { method: 'POST', body: form });
+    sessionStorage.removeItem(DRAFT_KEY);
+    showReceipt();
+  } catch (error) {
+    button.disabled = false;
+    button.textContent = t('submit_btn');
+    if (error.status === 401) { goTo(1); resetEmail(); }
+    showMessage(error.message);
   }
 }
 
-function _applyResultData(data) {
-  const isProcessing = !data.risk_level || data.status === 'PROCESSING';
-  const risk = (data.risk_level || 'pending').toLowerCase();
-  const head = document.getElementById('resultHead');
-  if (head) head.className = `result-head ${isProcessing ? 'processing' : risk}`;
-
-  document.getElementById('resultBadge').textContent      = isProcessing ? 'Complaint Received — Analysing…' : 'Complaint Registered';
-  document.getElementById('resultCaseNumber').textContent = data.case_number || '—';
-  document.getElementById('resultStatusMsg').textContent  = isProcessing
-    ? 'Your complaint has been received. AI analysis is in progress — this page will update automatically.'
-    : (risk === 'high'   ? 'High-risk threat detected. Complaint Report auto-registered. Police notified.' :
-       risk === 'medium' ? 'Medium-risk case. Under priority review.' :
-                           'Complaint submitted successfully. Under standard review.');
-
-  document.getElementById('resultRiskLevel').textContent = isProcessing ? 'Analysing…' : (data.risk_level || '—');
-  document.getElementById('resultRiskLevel').style.color =
-    isProcessing ? 'var(--gray-400)' :
-    risk === 'high' ? 'var(--red)' : risk === 'medium' ? 'var(--saffron)' : 'var(--success)';
-
-  document.getElementById('resultCrimeCategory').textContent = isProcessing ? 'Analysing…' : (data.crime_category || '—');
-
-  const firStatusEl = document.getElementById('resultFirStatus');
-  if (firStatusEl) {
-    const shouldHaveFir = ['high', 'medium'].includes(risk) && data.fake_recommendation !== 'REJECT';
-    firStatusEl.textContent = isProcessing
-      ? 'Generating after AI analysis…'
-      : (data.fir_path ? 'Complaint Report Ready ✅'
-          : shouldHaveFir ? 'Complaint Report generating… (~1 min)' : 'Pending Officer Review');
+function showReceipt() {
+  const r = state.receipt;
+  $('wizard').hidden = true;
+  $('aside').hidden = true;
+  $('caseNumber').textContent = r.case_number;
+  $('hash').textContent = r.content_hash;
+  $('trackLink').href = `/track/${encodeURIComponent(r.case_number)}`;
+  if (r.files_rejected.length) {
+    $('rejected').textContent = `${t('files_not_accepted')} ${r.files_rejected.join('; ')}`;
+    $('rejected').hidden = false;
   }
+  $('receipt').hidden = false;
+  $('receipt').focus();
+  window.scrollTo({ top: 0 });
+}
 
-  const auth    = data.authenticity_score || 0;
-  const authPct = (auth * 100).toFixed(0);
-  document.getElementById('resultAuthenticity').textContent = isProcessing ? 'Analysing…'
-    : (data.fake_recommendation === 'GENUINE' ? `Genuine (${authPct}%)`
-    : data.fake_recommendation === 'REVIEW'  ? `Under Review (${authPct}%)`
-    : data.is_flagged_fake                   ? `Flagged (${authPct}%)` : `${authPct}%`);
-
-  const authBar = document.getElementById('authBar');
-  if (authBar && !isProcessing) {
-    const authColor = auth > 0.65 ? 'var(--success)' : auth > 0.45 ? 'var(--saffron)' : 'var(--red)';
-    authBar.style.width      = authPct + '%';
-    authBar.style.background = authColor;
+async function downloadAcknowledgement() {
+  const r = state.receipt;
+  $('download').disabled = true;
+  try {
+    const response = await fetch(`/api/reports/track/${r.case_number}/acknowledgement`, { headers: { 'X-Case-Token': r.access_token } });
+    if (!response.ok) throw new Error();
+    const url = URL.createObjectURL(await response.blob());
+    Object.assign(document.createElement('a'), { href: url, download: `Acknowledgement_${r.case_number}.pdf` }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  } catch {
+    $('rejected').textContent = t('err_generic');
+    $('rejected').hidden = false;
   }
-
-  document.getElementById('resultAiSummary').textContent = isProcessing
-    ? 'AI is analysing your complaint. Results will appear here in 30–60 seconds…'
-    : (data.ai_summary || 'Analysis complete.');
-  document.getElementById('resultHash').textContent = data.content_hash || 'N/A';
-
-  // Show download button if FIR already ready
-  const dlBtn = document.getElementById('downloadFirBtn');
-  if (dlBtn) {
-    if (data.fir_path) {
-      dlBtn.style.display = 'inline-flex';
-      dlBtn.onclick = downloadComplaintReport;
-    } else {
-      dlBtn.style.display = 'none';
-    }
-  }
+  $('download').disabled = false;
 }
 
-/** Poll every 10 s until AI analysis fields are populated */
-function _pollForAnalysis(caseNumber, reportId) {
-  let attempts = 0;
-  const MAX = 24;   // 24 × 10 s = 4 min max
-  const iv = setInterval(async () => {
-    try {
-      attempts++;
-      const res = await fetch(`/api/reports/track/${caseNumber}`);
-      if (!res.ok) return;
-      const data = await res.json();
-
-      if (data.risk_level && data.status !== 'PROCESSING') {
-        clearInterval(iv);
-        submittedReportId = reportId || submittedReportId;
-        _applyResultData(data);
-        showToast('Analysis complete', 'ok');
-        // Continue polling for FIR if needed
-        _pollForFir(caseNumber, reportId);
-      } else if (attempts >= MAX) {
-        clearInterval(iv);
-        showToast('Analysis is taking longer than expected. Refresh the page later.', 'err');
-      }
-    } catch (_) {}
-  }, 10000);
+/* Draft: kept for this browser tab only, never the verification tokens */
+function saveDraft() {
+  try { sessionStorage.setItem(DRAFT_KEY, JSON.stringify(Object.fromEntries(DRAFT_FIELDS.map((f) => [f, $(f).value])))); } catch { /* storage unavailable */ }
+}
+function restoreDraft() {
+  try { Object.entries(JSON.parse(sessionStorage.getItem(DRAFT_KEY) || '{}')).forEach(([f, v]) => { if (DRAFT_FIELDS.includes(f)) $(f).value = v; }); } catch { /* ignore */ }
 }
 
-/** Poll every 15 s until FIR PDF is generated */
-function _pollForFir(caseNumber, reportId) {
-  let attempts = 0;
-  const MAX = 12;   // 12 × 15 s = 3 min
-  const iv = setInterval(async () => {
-    try {
-      attempts++;
-      const res = await fetch(`/api/reports/track/${caseNumber}`);
-      if (!res.ok) return;
-      const data = await res.json();
+function updateCounter() { $('counter').textContent = `${$('description').value.length.toLocaleString('en-IN')} / 5,000`; }
 
-      if (data.fir_path) {
-        clearInterval(iv);
-        submittedReportId = reportId || submittedReportId;
-        const firStatusEl = document.getElementById('resultFirStatus');
-        if (firStatusEl) firStatusEl.textContent = 'Complaint Report Ready';
-        const dlBtn = document.getElementById('downloadFirBtn');
-        if (dlBtn) { dlBtn.style.display = 'inline-flex'; dlBtn.onclick = downloadComplaintReport; }
-        showToast('Complaint Report PDF is ready — click Download', 'ok');
-      } else if (attempts >= MAX) {
-        clearInterval(iv);
-      }
-    } catch (_) {}
-  }, 15000);
-}
-
-function downloadComplaintReport() {
-  if (!submittedReportId) { showToast('No report ID found.', 'err'); return; }
-  const link = document.createElement('a');
-  link.href     = `/api/reports/${submittedReportId}/fir/download`;
-  link.download = `ComplaintReport_${submittedReportId}.pdf`;
-  link.target   = '_blank';
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  showToast('Downloading Complaint Report PDF...', 'ok');
-}
-
-function submitAnother() { location.reload(); }
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// UTILITIES
-// ═══════════════════════════════════════════════════════════════════════════════
-
-function showLoading(show, text = 'Processing...') {
-  const overlay = document.getElementById('loadingOverlay');
-  const textEl  = document.getElementById('loadingText');
-  if (overlay) overlay.classList.toggle('show', show);
-  if (textEl)  textEl.textContent = text;
-}
-
-function setLoadingText(text) {
-  const el = document.getElementById('loadingText');
-  if (el) el.textContent = text;
-}
-
-function showToast(message, type = 'info') {
-  const toast = document.getElementById('toast');
-  if (!toast) return;
-  toast.textContent = message;
-  toast.className = `toast show${type ? ' ' + type : ''}`;
-  setTimeout(() => toast.classList.remove('show'), 3500);
-}
-
-function escapeHtml(str) {
-  if (!str) return '';
-  return String(str)
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// INIT
-// ═══════════════════════════════════════════════════════════════════════════════
-
-document.addEventListener('DOMContentLoaded', () => {
-  // Setup phone OTP digit auto-tab
-  _setupOtpDigits('.phone-otp-digit', verifyPhoneOTP);
-  // Setup email OTP digit auto-tab
-  _setupOtpDigits('.otp-digit', verifyOTP);
-
-  _setupCharCounter();
-  setupDropzone();
-  setupFormSubmit();
-  loadLiveStats();
-  setInterval(loadLiveStats, 30000);
-
-  // Keep-alive: ping server every 8 min so Render free tier doesn't sleep
-  // while the user is filling out the complaint form (takes 5-15 minutes)
-  setInterval(() => {
-    fetch('/api/health').catch(() => {});
-  }, 8 * 60 * 1000);
-
-  // Initial check (both not verified)
-  _checkBothVerified();
-});
+initI18n();
+restoreDraft();
+updateCounter();
+setupVerification('email', 'email');
+setupVerification('phone', 'phone');
+setupDigilocker();
+$('emailChange').addEventListener('click', resetEmail);
+$('description').addEventListener('input', updateCounter);
+$('form').addEventListener('input', saveDraft);
+$('form').addEventListener('submit', submit);
+$('form').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.preventDefault(); });
+$('files').addEventListener('change', (e) => addFiles([...e.target.files]));
+$('download').addEventListener('click', downloadAcknowledgement);
+document.querySelectorAll('[data-next]').forEach((b) => b.addEventListener('click', () => { if (validators[state.step]()) goTo(state.step + 1); }));
+document.querySelectorAll('[data-back]').forEach((b) => b.addEventListener('click', () => goTo(state.step - 1)));
+document.addEventListener('languagechange', () => { renderFiles(); if (state.step === 5) buildReview(); });
+goTo(1, false);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

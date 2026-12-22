@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Report cybercrime</title>
+  <meta name="description" content="Report cybercrime, send evidence and track your complaint.">
+  <meta name="theme-color" content="#123a5a">
+  <link rel="manifest" href="/static/manifest.json">
+  <link rel="icon" href="/static/icons/mark.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/static/icons/icon-192.png">
+  <link rel="stylesheet" href="/static/css/main.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+{% include "_header.html" %}
+<main id="main">
+  <section class="intro"><div class="wide intro-grid">
+    <div>
+      <h1 data-i18n="home_title">Report cybercrime to the police</h1>
+      <p class="lead" data-i18n="home_lead">Tell us what happened, attach your evidence and get a case number. It takes about ten minutes.</p>
+      <div class="actions"><a class="btn primary large" href="/file" data-i18n="file_nav">File a complaint</a><a class="btn large" href="/track" data-i18n="track_case_nav">Track case</a></div>
+    </div>
+    <aside class="call">
+      <h2 data-i18n="call_title">Money just taken?</h2>
+      <p data-i18n="call_text">Call the cyber fraud helpline first. Banks can sometimes stop a transfer if they are told quickly.</p>
+      <a class="number" href="tel:1930">1930</a>
+      <p class="small" data-i18n="call_danger">If anyone is in danger, call 112.</p>
+    </aside>
+  </div></section>
+
+  <section class="wide block">
+    <h2 data-i18n="how_title">What happens</h2>
+    <ol class="how">
+      <li><h3 data-i18n="how_1">You file the complaint</h3><p data-i18n="how_1_text">Verify your email, describe the incident and add screenshots or statements.</p></li>
+      <li><h3 data-i18n="how_2">You get a case number</h3><p data-i18n="how_2_text">It appears at once and is sent to your email. Your files are sealed with a digital fingerprint.</p></li>
+      <li><h3 data-i18n="how_3">An officer reviews it</h3><p data-i18n="how_3_text">Threats, children at risk and large losses are looked at first. Check progress at any time.</p></li>
+    </ol>
+  </section>
+
+  <section class="wide block two-up">
+    <div><h2 data-i18n="ready_title">Keep these ready</h2>
+      <ul class="ticks">
+        <li data-i18n="ready_1">Date and time of the incident</li>
+        <li data-i18n="ready_2">Phone numbers, UPI IDs, links or usernames used by the other person</li>
+        <li data-i18n="ready_3">Transaction numbers and bank messages</li>
+        <li data-i18n="ready_4">Original screenshots, not cropped or edited</li>
+      </ul></div>
+    <div><h2 data-i18n="types_title">What you can report</h2>
+      <ul class="ticks">
+        <li data-i18n="types_1">Bank, card and UPI fraud</li>
+        <li data-i18n="types_2">Shopping, job, loan and investment scams</li>
+        <li data-i18n="types_3">Blackmail, threats, stalking and abuse</li>
+        <li data-i18n="types_4">Hacked accounts, fake profiles and identity misuse</li>
+        <li data-i18n="types_5">Any harm to a child online</li>
+      </ul></div>
+  </section>
+</main>
+{% include "_footer.html" %}
+<script type="module">import { initI18n } from '/static/js/i18n.js'; initI18n(); if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});</script>
+</body>
+</html>
