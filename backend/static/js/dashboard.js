@@ -155,6 +155,18 @@ async function loadCases() {
 
 /* Case file */
 let current = null;
+const REPORTED = { money: 'Money left the account', scam: 'Paid and was cheated', threat: 'Threatened', account: 'Account or computer hacked', identity: 'Impersonated', child: 'Child at risk', other: 'Something else' };
+
+/** The statement with every extracted lead marked where it occurs. */
+function markLeads(text, entities) {
+  const digits = (v) => v.replace(/\D/g, '').slice(-10).split('').join('[\\s-]?');
+  const literal = (v) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const amount = (entities.financial_amount || '').replace(/^Rs /, '').split('').filter((c) => c !== ',').join(',?');
+  const parts = [...(entities.contact_numbers || []).filter((v) => v.length >= 10).map(digits), ...[...(entities.upi_ids || []), ...(entities.urls_links || []), ...(entities.transaction_ids || []), ...(entities.emails || []), entities.suspect].filter(Boolean).map(literal)];
+  if (amount) parts.push(`(?:₹|rs\\.?|inr)?\\s?${amount}`);
+  if (!parts.length) return text;
+  return text.split(new RegExp(`(${parts.join('|')})`, 'gi')).map((piece, i) => i % 2 ? html`<mark>${piece}</mark>` : html`${piece}`);
+}
 
 function integrityText(file) {
   if (file.tamper_score == null) return 'Not checked for editing';
@@ -205,8 +217,8 @@ async function caseFile(id) {
     ${r.closure_reason ? html`<p class="note">Closed: ${r.closure_reason}</p>` : ''}
     ${r.is_forwarded ? html`<p class="note">Transferred to ${r.forwarded_to_station}.</p>` : ''}
     <div class="case-grid"><div>
-      <section class="panel"><h2>Complaint</h2>${facts([['Date of incident', r.incident_date], ['Place or platform', r.incident_location]])}
-        <p class="statement" style="margin-top:12px">${r.incident_description}</p></section>
+      <section class="panel"><h2>Complaint</h2>${facts([['Complainant chose', REPORTED[r.reported_type]], ['Date of incident', r.incident_date], ['Place or platform', r.incident_location]])}
+        <p class="statement" style="margin-top:12px">${markLeads(r.incident_description, e)}</p></section>
       <section class="panel"><h2>Leads</h2>${leads.length ? facts(leads) : html`<p class="muted">No phone numbers, accounts, links or amounts were found in the complaint.</p>`}</section>
       <section class="panel"><h2>Evidence</h2>${r.evidence_files.length ? r.evidence_files.map(evidenceItem) : html`<p class="muted">No files were submitted.</p>`}
         ${r.evidence_files.length ? html`<p style="margin:12px 0 0"><button class="btn" data-action="integrity">Check files against recorded hashes</button></p><div id="integrity"></div>` : ''}</section>
@@ -251,6 +263,10 @@ const again = async (action, done) => { if (await attempt(action, done)) route()
 
 const actions = {
   reload: () => route(),
+  'test-email': async () => {
+    const result = await attempt(() => api('/api/auth/test-email', { method: 'POST' }));
+    if (result) { toast(result.sent ? `Sent to ${result.to}. Check your inbox.` : result.reason, !result.sent); route(); }
+  },
   prev: () => { filters.offset = Math.max(0, filters.offset - PAGE_SIZE); attempt(loadCases); },
   next: () => { filters.offset += PAGE_SIZE; attempt(loadCases); },
   clear: (refresh = true) => { Object.keys(filters).forEach((k) => { filters[k] = typeof filters[k] === 'boolean' ? false : k === 'offset' ? 0 : ''; }); if (refresh) route(); },
@@ -327,13 +343,18 @@ async function audit() {
 }
 
 async function account() {
-  const health = await api('/api/dashboard/system-health');
+  const [health, profile] = await Promise.all([api('/api/dashboard/system-health'), api('/api/auth/me')]);
+  const mail = !health.email_enabled ? 'Off. Complaints cannot be filed.' : health.email_ok === false ? `Failing. ${health.email_reason}` : health.email_ok ? 'Working' : 'Not used since the last restart';
   main.innerHTML = html`<h1>My account</h1><p class="muted">${me.name}, ${ROLES[me.role] || me.role}</p>
+    <section class="panel" style="max-width:620px"><h2>System</h2>${health.email_enabled && health.email_ok !== false ? '' : html`<p class="note error">Citizens cannot verify their email, so they cannot file complaints. Fix the mail settings.</p>`}
+      ${health.storage_temporary ? html`<p class="note warn">Evidence files are on temporary storage and are erased when the server restarts.</p>` : ''}
+      ${facts([['Email', mail],['Text recognition', health.text_recognition ? 'Working' : 'Not available; text in images is not read'], ['External service', health.assistant_enabled ? 'On; uncertain complaints and evidence images are sent to Google Gemini' : 'Off; complaints are not sent outside this server']])}
+      ${me.role === 'admin' ? html`<p style="margin:16px 0 0"><button class="btn" data-action="test-email">Send test email to me</button></p>` : ''}</section>
     <section class="panel" style="max-width:460px"><h2>Change password</h2><form id="passwordForm">
       <div class="field"><label for="old">Current password</label><input id="old" name="current_password" type="password" autocomplete="current-password" required></div>
       <div class="field"><label for="new">New password</label><p class="hint">At least 10 characters.</p><input id="new" name="new_password" type="password" autocomplete="new-password" minlength="10" maxlength="72" required></div>
       <button class="btn primary">Change password</button></form></section>
-    <section class="panel" style="max-width:460px"><h2>System</h2>${facts([['Text recognition', health.text_recognition ? 'Working' : 'Not available; text in images is not read'], ['External service', health.assistant_enabled ? 'On; uncertain complaints and evidence images are sent to Google Gemini' : 'Off; complaints are not sent outside this server']])}</section>`;
+    <section class="panel" style="max-width:460px"><h2>Email address</h2><form id="emailForm"><div class="field"><label for="myEmail">Your email</label><input id="myEmail" name="email" type="email" value="${profile.email || ''}" required></div><button class="btn">Save</button></form></section>`;
 }
 
 /* Routing and events */
@@ -380,6 +401,8 @@ main.addEventListener('submit', async (event) => {
     attempt(loadCases);
   } else if (form.id === 'noteForm') {
     again(() => api(`/api/cases/${current.id}/notes`, { method: 'POST', body: { note_text: data.get('note'), is_internal: !data.has('public') } }), 'Note added.');
+  } else if (form.id === 'emailForm') {
+    attempt(() => api('/api/auth/me/email', { method: 'PUT', body: { email: data.get('email') } }), 'Email saved.');
   } else if (form.id === 'passwordForm') {
     if (await attempt(() => api('/api/auth/change-password', { method: 'POST', body: Object.fromEntries(data) }), 'Password changed.')) form.reset();
   }

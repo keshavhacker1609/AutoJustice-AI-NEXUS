@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Report cybercrime</title>
   <meta name="description" content="Report cybercrime, send evidence and track your complaint.">
-  <meta name="theme-color" content="#123a5a">
+  <meta name="theme-color" content="#083c3b">
   <link rel="manifest" href="/static/manifest.json">
   <link rel="icon" href="/static/icons/mark.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/static/icons/icon-192.png">
@@ -15,48 +15,41 @@
 <a class="skip" href="#main">Skip to content</a>
 {% include "_header.html" %}
 <main id="main">
-  <section class="intro"><div class="wide intro-grid">
+  <section class="start"><div class="wide">
     <div>
       <h1 data-i18n="home_title">Report cybercrime to the police</h1>
-      <p class="lead" data-i18n="home_lead">Tell us what happened, attach your evidence and get a case number. It takes about ten minutes.</p>
-      <div class="actions"><a class="btn primary large" href="/file" data-i18n="file_nav">File a complaint</a><a class="btn large" href="/track" data-i18n="track_case_nav">Track case</a></div>
+      <p class="lead" data-i18n="home_lead">Tell us what happened in your own words. You get a case number at once, and an officer reviews it.</p>
+      <form class="lookup" action="/track" id="lookup"><label for="number" data-i18n="have_case">Already have a case number?</label>
+        <div class="inline"><input id="number" name="case" maxlength="20" placeholder="CY-2026-12345678" autocomplete="off"><button class="btn" data-i18n="check_status">Check status</button></div></form>
     </div>
-    <aside class="call">
-      <h2 data-i18n="call_title">Money just taken?</h2>
-      <p data-i18n="call_text">Call the cyber fraud helpline first. Banks can sometimes stop a transfer if they are told quickly.</p>
-      <a class="number" href="tel:1930">1930</a>
-      <p class="small" data-i18n="call_danger">If anyone is in danger, call 112.</p>
-    </aside>
+    <div>
+      <h2 data-i18n="what_happened">What happened?</h2>
+      <ul class="choices">
+        <li><a href="/file?type=money"><svg viewBox="0 0 30 30" aria-hidden="true"><path d="M3 7h24v16H3zM3 12h24M7 18h6"/></svg><span><strong data-i18n="type_money">Money left my account</strong><span data-i18n="type_money_sub">Card, UPI, OTP or bank fraud</span></span></a></li>
+        <li><a href="/file?type=scam"><svg viewBox="0 0 30 30" aria-hidden="true"><path d="M5 9h20l-2 16H7zM10 9a5 5 0 0 1 10 0M15 14v4M15 21v.100"/></svg><span><strong data-i18n="type_scam">I paid and was cheated</strong><span data-i18n="type_scam_sub">Shopping, job, loan or investment scams</span></span></a></li>
+        <li><a href="/file?type=threat"><svg viewBox="0 0 30 30" aria-hidden="true"><path d="M4 5h22v15H14l-6 5v-5H4zM15 9v5M15 17v.100"/></svg><span><strong data-i18n="type_threat">Someone is threatening me</strong><span data-i18n="type_threat_sub">Blackmail, stalking, abuse or private photos</span></span></a></li>
+        <li><a href="/file?type=account"><svg viewBox="0 0 30 30" aria-hidden="true"><path d="M7 13h16v12H7zM11 13V9a4 4 0 0 1 8 0M15 18v3"/></svg><span><strong data-i18n="type_account">My account or computer was hacked</strong><span data-i18n="type_account_sub">Email, social media, WhatsApp or office systems</span></span></a></li>
+        <li><a href="/file?type=identity"><svg viewBox="0 0 30 30" aria-hidden="true"><path d="M3 6h24v18H3zM11 16a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21c0-3 2-4 5-4s5 1 5 4M19 12h5M19 17h5"/></svg><span><strong data-i18n="type_identity">Someone is pretending to be me</strong><span data-i18n="type_identity_sub">Fake profiles, or misuse of Aadhaar, PAN or photos</span></span></a></li>
+        <li><a href="/file?type=child"><svg viewBox="0 0 30 30" aria-hidden="true"><path d="M15 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM8 26v-5c0-4 3-6 7-6s7 2 7 6v5M12 26v-5M18 26v-5"/></svg><span><strong data-i18n="type_child">A child is at risk</strong><span data-i18n="type_child_sub">Grooming, sexual content or threats</span></span></a></li>
+        <li><a href="/file?type=other"><svg viewBox="0 0 30 30" aria-hidden="true"><path d="M15 27a12 12 0 1 0 0-24 12 12 0 0 0 0 24zM11.500 11.500a3.500 3.500 0 1 1 5 3.200c-1 .600-1.500 1.300-1.500 2.500M15 21v.100"/></svg><span><strong data-i18n="type_other">Something else</strong></span></a></li>
+      </ul>
+    </div>
   </div></section>
-
-  <section class="wide block">
-    <h2 data-i18n="how_title">What happens</h2>
-    <ol class="how">
-      <li><h3 data-i18n="how_1">You file the complaint</h3><p data-i18n="how_1_text">Verify your email, describe the incident and add screenshots or statements.</p></li>
-      <li><h3 data-i18n="how_2">You get a case number</h3><p data-i18n="how_2_text">It appears at once and is sent to your email. Your files are sealed with a digital fingerprint.</p></li>
-      <li><h3 data-i18n="how_3">An officer reviews it</h3><p data-i18n="how_3_text">Threats, children at risk and large losses are looked at first. Check progress at any time.</p></li>
-    </ol>
-  </section>
-
-  <section class="wide block two-up">
-    <div><h2 data-i18n="ready_title">Keep these ready</h2>
-      <ul class="ticks">
-        <li data-i18n="ready_1">Date and time of the incident</li>
-        <li data-i18n="ready_2">Phone numbers, UPI IDs, links or usernames used by the other person</li>
-        <li data-i18n="ready_3">Transaction numbers and bank messages</li>
-        <li data-i18n="ready_4">Original screenshots, not cropped or edited</li>
-      </ul></div>
-    <div><h2 data-i18n="types_title">What you can report</h2>
-      <ul class="ticks">
-        <li data-i18n="types_1">Bank, card and UPI fraud</li>
-        <li data-i18n="types_2">Shopping, job, loan and investment scams</li>
-        <li data-i18n="types_3">Blackmail, threats, stalking and abuse</li>
-        <li data-i18n="types_4">Hacked accounts, fake profiles and identity misuse</li>
-        <li data-i18n="types_5">Any harm to a child online</li>
-      </ul></div>
+  <section class="wide journey"><h2 data-i18n="how_title">After you file</h2>
+    <ol>
+      <li><h3 data-i18n="how_1">Your case number appears</h3><p data-i18n="how_1_text">We also email it to you, and record a digital fingerprint of every file you send.</p></li>
+      <li><h3 data-i18n="how_2">An officer reviews it</h3><p data-i18n="how_2_text">Threats, children at risk and large losses are looked at first.</p></li>
+      <li><h3 data-i18n="how_3">You can follow progress</h3><p data-i18n="how_3_text">See when an officer is assigned, and read messages from the police station.</p></li>
+    </ol></section>
+  <section class="wide pair">
+    <div><h2 data-i18n="ready_title">Keep these ready</h2><ul class="ticks">
+      <li data-i18n="ready_2">Phone numbers, UPI IDs, links or usernames used by the other person</li>
+      <li data-i18n="ready_3">Transaction numbers and bank messages</li>
+      <li data-i18n="ready_4">Original screenshots, not cropped or edited</li></ul></div>
+    <div class="never"><h2 data-i18n="never_title">We never ask for</h2><p data-i18n="never_text" style="margin:0">Your PIN, card number, password, or a fee. If someone claiming to be from the police asks for these, do not give them.</p></div>
   </section>
 </main>
 {% include "_footer.html" %}
-<script type="module">import { initI18n } from '/static/js/i18n.js'; initI18n(); if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});</script>
+<script type="module">import { initI18n } from '/static/js/i18n.js'; initI18n(); document.getElementById('lookup').addEventListener('submit', (e) => { e.preventDefault(); const n = document.getElementById('number').value.trim(); location.href = n ? '/track/' + encodeURIComponent(n) : '/track'; }); if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});</script>
 </body>
 </html>

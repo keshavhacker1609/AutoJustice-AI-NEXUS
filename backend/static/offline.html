@@ -8,11 +8,11 @@
 </head>
 <body>
 <main class="narrow">
-  <h1>No internet connection</h1>
-  <p>A complaint can only be filed online. This page reloads when you are connected again.</p>
+  <h1>We cannot connect</h1>
+  <p>Your internet may be off, or this site may be starting up. The page opens by itself as soon as it can.</p>
   <p>To report financial fraud right now, call <strong>1930</strong>. In an emergency call <strong>112</strong>.</p>
   <button class="btn primary" onclick="location.reload()">Try again</button>
 </main>
-<script>addEventListener('online', () => location.reload());</script>
+<script>setInterval(() => fetch('/api/health', { cache: 'no-store' }).then((r) => { if (r.ok) location.reload(); }).catch(() => {}), 4000);</script>
 </body>
 </html>

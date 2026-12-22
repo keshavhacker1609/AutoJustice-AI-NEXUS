@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>File a cybercrime complaint</title>
   <meta name="description" content="File a cybercrime complaint and receive a case number.">
-  <meta name="theme-color" content="#123a5a">
+  <meta name="theme-color" content="#083c3b">
   <link rel="manifest" href="/static/manifest.json">
   <link rel="icon" href="/static/icons/mark.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/static/icons/icon-192.png">
@@ -14,28 +14,64 @@
 <body data-max-mb="{{ max_mb }}" data-max-files="{{ max_files }}">
 <a class="skip" href="#main">Skip to form</a>
 {% include "_header.html" %}
-<div class="urgent"><p data-i18n="urgent_help">Lost money in the last few hours? Call 1930 now, before filling in this form. If anyone is in danger, call 112.</p></div>
-
-<main class="wide form-layout" id="main"><div>
-  <h1 data-i18n="file_complaint_heading">File a cybercrime complaint</h1>
-  <p class="muted" data-i18n="file_complaint_sub">You will receive a case number when you finish.</p>
-
-  <div id="wizard">
-    <ol class="steps" id="steps">
-      <li data-i18n="step_verify">Verify email</li>
-      <li data-i18n="step_your_details">Your details</li>
-      <li data-i18n="step_incident">Incident</li>
-      <li data-i18n="step_evidence">Evidence</li>
-      <li data-i18n="step_review">Review</li>
-    </ol>
-    <div id="message" class="note error" role="alert" hidden style="margin-top:18px"></div>
-
+<main id="main" class="wide">
+  <div class="filing" id="wizard">
     <form id="form" novalidate>
-      <section class="panel" data-step="1">
-        <h2 data-i18n="verify_title">Verify your email address</h2>
-        <p class="muted" data-i18n="verify_intro">We send a 6-digit code so that officers can reach you about your complaint.</p>
+      <h1 class="visually-hidden" data-i18n="file_complaint_heading">File a cybercrime complaint</h1>
+      {% if not mail_ok %}<div class="note error" id="mailNotice" data-i18n="mail_down">Our email service is not working at the moment, so a complaint may not go through here. Please report at cybercrime.gov.in or call 1930.</div>{% endif %}
+      <div class="progress"><span id="stepText" aria-live="polite"></span><span class="track"><i id="stepBar"></i></span></div>
+      <div id="message" class="note error" role="alert" hidden></div>
+
+      <section data-step="1">
+        <h2 data-i18n="what_happened">What happened?</h2>
+        <p class="muted" data-i18n="choose_closest">Choose the closest. You can explain in your own words next.</p>
+        <ul class="choices" role="radiogroup">
+          <li><label><svg viewBox="0 0 30 30" aria-hidden="true"><path d="M3 7h24v16H3zM3 12h24M7 18h6"/></svg><span><strong data-i18n="type_money">Money left my account</strong><span data-i18n="type_money_sub">Card, UPI, OTP or bank fraud</span></span><input type="radio" name="incident_type" value="money"></label></li>
+          <li><label><svg viewBox="0 0 30 30" aria-hidden="true"><path d="M5 9h20l-2 16H7zM10 9a5 5 0 0 1 10 0M15 14v4M15 21v.100"/></svg><span><strong data-i18n="type_scam">I paid and was cheated</strong><span data-i18n="type_scam_sub">Shopping, job, loan or investment scams</span></span><input type="radio" name="incident_type" value="scam"></label></li>
+          <li><label><svg viewBox="0 0 30 30" aria-hidden="true"><path d="M4 5h22v15H14l-6 5v-5H4zM15 9v5M15 17v.100"/></svg><span><strong data-i18n="type_threat">Someone is threatening me</strong><span data-i18n="type_threat_sub">Blackmail, stalking, abuse or private photos</span></span><input type="radio" name="incident_type" value="threat"></label></li>
+          <li><label><svg viewBox="0 0 30 30" aria-hidden="true"><path d="M7 13h16v12H7zM11 13V9a4 4 0 0 1 8 0M15 18v3"/></svg><span><strong data-i18n="type_account">My account or computer was hacked</strong><span data-i18n="type_account_sub">Email, social media, WhatsApp or office systems</span></span><input type="radio" name="incident_type" value="account"></label></li>
+          <li><label><svg viewBox="0 0 30 30" aria-hidden="true"><path d="M3 6h24v18H3zM11 16a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21c0-3 2-4 5-4s5 1 5 4M19 12h5M19 17h5"/></svg><span><strong data-i18n="type_identity">Someone is pretending to be me</strong><span data-i18n="type_identity_sub">Fake profiles, or misuse of Aadhaar, PAN or photos</span></span><input type="radio" name="incident_type" value="identity"></label></li>
+          <li><label><svg viewBox="0 0 30 30" aria-hidden="true"><path d="M15 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM8 26v-5c0-4 3-6 7-6s7 2 7 6v5M12 26v-5M18 26v-5"/></svg><span><strong data-i18n="type_child">A child is at risk</strong><span data-i18n="type_child_sub">Grooming, sexual content or threats</span></span><input type="radio" name="incident_type" value="child"></label></li>
+          <li><label><svg viewBox="0 0 30 30" aria-hidden="true"><path d="M15 27a12 12 0 1 0 0-24 12 12 0 0 0 0 24zM11.500 11.500a3.500 3.500 0 1 1 5 3.200c-1 .600-1.500 1.300-1.500 2.500M15 21v.100"/></svg><span><strong data-i18n="type_other">Something else</strong></span><input type="radio" name="incident_type" value="other"></label></li>
+        </ul>
+        <div class="advice" id="advice" hidden></div>
+        <div class="actions"><button type="button" class="btn primary" data-next data-i18n="continue_btn">Continue</button></div>
+      </section>
+
+      <section data-step="2" hidden>
+        <h2 data-i18n="tell_us">Tell us what happened</h2>
+        <p class="muted" data-i18n="tell_us_sub">Write it as you would tell a friend, in any language. Start from the beginning.</p>
+        <div class="field">
+          <label for="description" class="visually-hidden" data-i18n="desc_label">What happened?</label>
+          <ul class="prompts" id="prompts"></ul>
+          <textarea id="description" maxlength="5000" spellcheck="true"></textarea>
+          <p class="hint" style="margin-top:5px"><span id="counter"></span> <span data-i18n="no_secrets">Never write your PIN, OTP or password.</span></p>
+          <p class="field-error" hidden></p>
+        </div>
+        <div class="field two">
+          <div><label for="date" data-i18n="incident_date_label">Date of incident</label><input type="date" id="date"><p class="field-error" hidden></p></div>
+          <div><label for="location" data-i18n="incident_location_label">City</label><input id="location" maxlength="500" autocomplete="address-level2"></div>
+        </div>
+        <div class="actions"><button type="button" class="btn" data-back data-i18n="back_btn">Back</button><button type="button" class="btn primary" data-next data-i18n="continue_btn">Continue</button></div>
+      </section>
+
+      <section data-step="3" hidden>
+        <h2 data-i18n="add_evidence">Add your evidence</h2>
+        <p class="muted" data-i18n="evidence_help">Screenshots, bank messages, statements, chats or videos. Send the originals if you can. You can skip this.</p>
+        <label class="drop" id="drop" for="files"><strong data-i18n="choose_files">Choose files</strong><span class="muted" data-i18n="drop_here">or drop them here</span>
+          <input class="visually-hidden" type="file" id="files" multiple accept=".jpg,.jpeg,.png,.gif,.bmp,.tiff,.webp,.pdf,.txt,.mp4,.mov,.avi,.webm,.mkv,.m4v"></label>
+        <p class="hint" style="margin-top:8px">JPG, PNG, WEBP, PDF, TXT, MP4, MOV. {{ max_files }} × {{ max_mb }} MB.</p>
+        <ul class="files" id="fileList"></ul>
+        <div class="actions"><button type="button" class="btn" data-back data-i18n="back_btn">Back</button><button type="button" class="btn primary" data-next data-i18n="continue_btn">Continue</button></div>
+      </section>
+
+      <section data-step="4" hidden>
+        <h2 data-i18n="about_you">How can we reach you?</h2>
+        <p class="muted" data-i18n="privacy_notice">Used only to investigate this complaint and contact you about it.</p>
+        <div class="field"><label for="name" data-i18n="full_name">Full name</label><input id="name" autocomplete="name" maxlength="255"><p class="field-error" hidden></p></div>
         <div class="field" id="emailField">
           <label for="email" data-i18n="email_label">Email address</label>
+          <p class="hint" data-i18n="verify_intro">We send a 6-digit code to confirm it is yours.</p>
           <div class="inline">
             <input type="email" id="email" autocomplete="email" maxlength="254">
             <button type="button" class="btn" id="emailSend" data-i18n="send_otp_btn">Send code</button>
@@ -45,8 +81,8 @@
         <div class="field" id="emailCodeField" hidden>
           <label for="emailCode" data-i18n="enter_otp_label">Enter the 6-digit code</label>
           <p class="hint" data-i18n="otp_sent_sub">Check your inbox and spam folder. The code is valid for 5 minutes.</p>
-          <div class="inline" style="justify-content:flex-start">
-            <input class="code" id="emailCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" style="flex:0 1 180px">
+          <div class="inline" style="max-width:340px">
+            <input class="code" id="emailCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6">
             <button type="button" class="btn primary" id="emailVerify" data-i18n="verify_otp_btn">Verify</button>
           </div>
           <p class="field-error" hidden></p>
@@ -67,8 +103,8 @@
           </div>
           <div class="field" id="phoneCodeField" hidden>
             <label for="phoneCode" data-i18n="enter_otp_label">Enter the 6-digit code</label>
-            <div class="inline" style="justify-content:flex-start">
-              <input class="code" id="phoneCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" style="flex:0 1 180px">
+            <div class="inline" style="max-width:340px">
+              <input class="code" id="phoneCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6">
               <button type="button" class="btn" id="phoneVerify" data-i18n="verify_otp_btn">Verify</button>
             </div>
             <p class="field-error" hidden></p>
@@ -84,59 +120,35 @@
           <p class="note ok" id="digilockerDone" hidden style="margin-top:12px"></p>
         </details>
         {% endif %}
-        <div class="actions"><button type="button" class="btn primary" data-next id="verifyNext" disabled data-i18n="continue_btn">Continue</button></div>
-      </section>
-
-      <section class="panel" data-step="2" hidden>
-        <h2 data-i18n="step_your_details">Your details</h2>
-        <p class="muted" data-i18n="privacy_notice">Used only to investigate this complaint and contact you about it.</p>
-        <div class="field"><label for="name" data-i18n="full_name">Full name</label><input id="name" autocomplete="name" maxlength="255"><p class="field-error" hidden></p></div>
-        <div class="field"><label for="contactPhone"><span data-i18n="mobile_label">Mobile number</span> <span class="optional" data-i18n="optional">(optional)</span></label>
-          <p class="hint" data-i18n="mobile_hint">An officer may call you on this number.</p>
-          <input id="contactPhone" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="14"><p class="field-error" hidden></p></div>
-        <div class="field"><label for="address"><span data-i18n="address_label">Address</span> <span class="optional" data-i18n="optional">(optional)</span></label>
-          <p class="hint" data-i18n="address_hint">Include the city and state, so the complaint reaches the right police station.</p>
-          <input id="address" autocomplete="street-address" maxlength="1000"></div>
-        <div class="actions"><button type="button" class="btn" data-back data-i18n="back_btn">Back</button><button type="button" class="btn primary" data-next data-i18n="continue_btn">Continue</button></div>
-      </section>
-
-      <section class="panel" data-step="3" hidden>
-        <h2 data-i18n="step_incident">Incident</h2>
-        <div class="field two">
-          <div><label for="date" data-i18n="incident_date_label">Date of incident</label><input type="date" id="date"><p class="field-error" hidden></p></div>
-          <div><label for="location" data-i18n="incident_location_label">City, or app where it happened</label><input id="location" maxlength="500"></div>
-        </div>
-        <div class="field">
-          <label for="description" data-i18n="desc_label">What happened?</label>
-          <p class="hint" data-i18n="desc_help">Say how you were contacted, what was said, and how much money was lost. Include phone numbers, UPI IDs, links, usernames and transaction numbers if you have them. Never write your PIN, OTP or password.</p>
-          <textarea id="description" maxlength="5000"></textarea>
-          <p class="hint" id="counter" style="margin-top:4px"></p>
-          <p class="field-error" hidden></p>
+        <div class="field two" style="margin-top:22px">
+          <div><label for="contactPhone"><span data-i18n="mobile_label">Mobile number</span> <span class="optional" data-i18n="optional">(optional)</span></label><input id="contactPhone" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="14"><p class="field-error" hidden></p></div>
+          <div><label for="address"><span data-i18n="address_label">Address</span> <span class="optional" data-i18n="optional">(optional)</span></label><input id="address" autocomplete="street-address" maxlength="1000"></div>
         </div>
         <div class="actions"><button type="button" class="btn" data-back data-i18n="back_btn">Back</button><button type="button" class="btn primary" data-next data-i18n="continue_btn">Continue</button></div>
       </section>
 
-      <section class="panel" data-step="4" hidden>
-        <h2><span data-i18n="step_evidence">Evidence</span> <span class="optional small" data-i18n="optional">(optional)</span></h2>
-        <p class="muted" data-i18n="evidence_help">Screenshots, bank messages, statements, chat exports or videos. Send the original files where you can; do not crop or edit them.</p>
-        <label for="files" data-i18n="choose_files">Choose files</label>
-        <p class="hint">JPG, PNG, WEBP, PDF, TXT, MP4, MOV. {{ max_files }} files, {{ max_mb }} MB each.</p>
-        <input type="file" id="files" multiple accept=".jpg,.jpeg,.png,.gif,.bmp,.tiff,.webp,.pdf,.txt,.mp4,.mov,.avi,.webm,.mkv,.m4v">
-        <ul class="files" id="fileList"></ul>
-        <div class="actions"><button type="button" class="btn" data-back data-i18n="back_btn">Back</button><button type="button" class="btn primary" data-next data-i18n="continue_btn">Continue</button></div>
-      </section>
-
-      <section class="panel" data-step="5" hidden>
+      <section data-step="5" hidden>
         <h2 data-i18n="review_title">Check your complaint</h2>
         <dl class="facts" id="review"></dl>
-        <p class="note warn" style="margin-top:20px" data-i18n="false_info_notice">Knowingly giving false information to a public servant is an offence under section 217 of the Bharatiya Nyaya Sanhita.</p>
+        <p class="note warn" style="margin-top:22px" data-i18n="false_info_notice">Knowingly giving false information to a public servant is an offence under section 217 of the Bharatiya Nyaya Sanhita.</p>
         <label style="font-weight:400"><input type="checkbox" id="declare"><span data-i18n="declaration">What I have written is true to the best of my knowledge.</span></label>
         <div class="actions"><button type="button" class="btn" data-back data-i18n="back_btn">Back</button><button type="submit" class="btn primary" id="submit" data-i18n="submit_btn">Submit complaint</button></div>
       </section>
     </form>
-  </div>
 
-  <section class="panel" id="receipt" hidden tabindex="-1">
+    <aside class="sheet" aria-label="Your complaint so far">
+      <header><h2 data-i18n="sheet_title">Your complaint</h2><span class="muted small" data-i18n="draft">Draft</span></header>
+      <dl>
+        <div><dt data-i18n="sheet_type">Incident</dt><dd id="sType"></dd></div>
+        <div><dt data-i18n="sheet_when">When and where</dt><dd id="sWhen"></dd></div>
+        <div><dt data-i18n="sheet_story">Statement</dt><dd class="story" id="sStory"></dd></div>
+        <div><dt data-i18n="sheet_found">Leads found in your statement</dt><dd class="found" id="sFound"></dd></div>
+        <div><dt data-i18n="step_evidence">Evidence</dt><dd id="sFiles"></dd></div>
+        <div><dt data-i18n="sheet_contact">Complainant</dt><dd id="sContact"></dd></div>
+      </dl>
+    </aside>
+  </div>
+  <section class="panel receipt" id="receipt" hidden style="max-width:720px;margin:40px auto 0" tabindex="-1">
     <h2 data-i18n="receipt_title">Complaint received</h2>
     <p class="muted" data-i18n="your_case_number">Your case number</p>
     <p class="case-number" id="caseNumber"></p>
@@ -148,15 +160,7 @@
     </div>
     <p class="small muted" style="margin-top:20px"><span data-i18n="hash_label">Complaint fingerprint (SHA-256):</span> <span class="mono" id="hash"></span></p>
   </section>
-  </div>
-  <aside class="aside" id="aside">
-    <h3 data-i18n="ready_title">Keep these ready</h3>
-    <ul class="ticks small"><li data-i18n="ready_2">Phone numbers, UPI IDs, links or usernames used by the other person</li><li data-i18n="ready_3">Transaction numbers and bank messages</li><li data-i18n="ready_4">Original screenshots, not cropped or edited</li></ul>
-    <h3 data-i18n="never_title">We never ask for</h3>
-    <p class="small muted" data-i18n="never_text">Your PIN, card number, password, or a fee. If someone claiming to be from the police asks for these, do not give them.</p>
-  </aside>
 </main>
-
 {% include "_footer.html" %}
 <script type="module" src="/static/js/citizen.js"></script>
 </body>

@@ -5,9 +5,10 @@ const $ = (id) => document.getElementById(id);
 const MAX_MB = Number(document.body.dataset.maxMb);
 const MAX_FILES = Number(document.body.dataset.maxFiles);
 const DRAFT_KEY = 'complaint_draft';
+const STEPS = 5;
 const DRAFT_FIELDS = ['name', 'contactPhone', 'address', 'date', 'location', 'description'];
 
-const state = { step: 1, emailToken: null, email: '', phoneToken: null, phone: '', digilockerToken: null, files: [], receipt: null };
+const state = { step: 1, type: '', emailToken: null, email: '', phoneToken: null, phone: '', digilockerToken: null, files: [], receipt: null };
 
 async function request(url, options = {}) {
   let response;
@@ -48,38 +49,112 @@ function fieldError(input, text) {
 /* Steps */
 function goTo(step, focus = true) {
   state.step = step;
-  document.querySelectorAll('[data-step]').forEach((s) => { s.hidden = Number(s.dataset.step) !== step; });
-  document.querySelectorAll('#steps li').forEach((li, i) => {
-    li.className = i + 1 < step ? 'done' : i + 1 === step ? 'current' : '';
-    if (i + 1 === step) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
-  });
+  document.querySelectorAll('[data-step]').forEach((section) => { section.hidden = Number(section.dataset.step) !== step; });
+  showProgress();
   showMessage('');
-  if (step === 5) buildReview();
+  if (step === 2) showPrompts();
+  if (step === STEPS) buildReview();
   if (focus) {
     const heading = document.querySelector(`[data-step="${step}"] h2`);
     heading.tabIndex = -1;
     heading.focus({ preventScroll: true });
-    window.scrollTo({ top: 0 });
+    $('form').scrollIntoView({ block: 'start', behavior: 'instant' });
   }
+}
+
+function showProgress() {
+  $('stepText').textContent = `${t('step')} ${state.step} / ${STEPS}`;
+  $('stepBar').style.width = `${state.step / STEPS * 100}%`;
+}
+
+/* Incident type: sets the advice and what the statement should mention */
+const ADVICE = { money: 'advice_money', scam: 'advice_money', threat: 'advice_threat', account: 'advice_account', identity: 'advice_identity', child: 'advice_child' };
+
+function chooseType(type) {
+  state.type = type;
+  const input = document.querySelector(`[name="incident_type"][value="${type}"]`);
+  if (!input) { state.type = ''; return; }
+  input.checked = true;
+  $('advice').textContent = ADVICE[type] ? t(ADVICE[type]) : '';
+  $('advice').hidden = !ADVICE[type];
+  showMessage('');
+  updateSheet();
+}
+
+/* Leads: a quick local look at the text, only to guide the writer. The server does its own analysis. */
+const LEADS = [
+  ['amount', /(?:₹|\brs\.?|\binr)\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:lakhs?|crores?|thousand|k)\b)?|\b\d[\d,]*(?:\.\d+)?\s?(?:lakhs?|crores?|rupees|rupaye|हजार|लाख|रुपये)/gi],
+  ['upi', /\b[\w.-]{2,}@[a-z][a-z0-9]{1,20}\b(?!\.[a-z])/gi],
+  ['phone', /(?<![\w@.])(?:\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}(?!\d)/g],
+  ['link', /\bhttps?:\/\/[^\s<>"]+|\bwww\.[^\s<>"]+|\b(?:[a-z0-9-]+\.)+(?:com|in|org|net|xyz|online|site|shop|top|info|app|live)\b(?:\/[^\s]*)?|(?<![\w.])@[a-z0-9_.]{3,30}\b/gi],
+  ['txn', /\b\d{12}\b|\b(?:utr|txn|transaction)\s?(?:id|no\.?|number)?\s?:?\s?[a-z]*\d[a-z0-9]{7,}/gi],
+];
+
+function findLeads(text) {
+  const found = {};
+  let rest = text;
+  for (const [kind, pattern] of LEADS) {
+    found[kind] = [...new Set((rest.match(pattern) || []).map((m) => m.trim()))];
+    rest = rest.replace(pattern, ' ');
+  }
+  return found;
+}
+
+const PROMPTS = {
+  money: ['when', 'amount', 'contact', 'txn'], scam: ['when', 'amount', 'contact', 'txn'], threat: ['when', 'contact', 'demand'],
+  account: ['when', 'which'], identity: ['when', 'link'], child: ['contact', 'which'], other: ['when', 'contact'],
+};
+const PLATFORM = /whats\s?app|telegram|insta|facebook|gmail|email|twitter|snapchat|youtube|website|server|computer|laptop|phone|account|game|व्हाट्सएप|फेसबुक|खाता/i;
+
+function showPrompts() {
+  const text = $('description').value, leads = findLeads(text);
+  const met = {
+    when: Boolean($('date').value) || /\b\d{1,2}[/.-]\d{1,2}\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|yesterday|today|kal\b|aaj\b|आज|कल/i.test(text),
+    amount: leads.amount.length > 0, contact: leads.phone.length + leads.upi.length + leads.link.length > 0, txn: leads.txn.length > 0,
+    demand: leads.amount.length > 0 || /want|demand|ask|maang|मांग/i.test(text), link: leads.link.length > 0, which: PLATFORM.test(text),
+  };
+  $('prompts').replaceChildren(...(PROMPTS[state.type] || PROMPTS.other).map((key) => {
+    const item = Object.assign(document.createElement('li'), { textContent: t(`prompt_${key}`), className: met[key] ? 'met' : '' });
+    if (met[key]) item.append(Object.assign(document.createElement('span'), { className: 'visually-hidden', textContent: ' ✓' }));
+    return item;
+  }));
+}
+
+function updateSheet() {
+  const text = $('description').value.trim();
+  const date = $('date').value && new Date(`${$('date').value}T00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
+  $('sType').textContent = state.type ? t(`type_${state.type}`) : '';
+  $('sWhen').textContent = [date, $('location').value.trim()].filter(Boolean).join(', ');
+  $('sStory').textContent = text;
+  $('sFound').replaceChildren(...Object.values(findLeads(text)).flat().slice(0, 12).map((v) => Object.assign(document.createElement('mark'), { textContent: v })));
+  const files = usableFiles();
+  $('sFiles').textContent = files.length ? `${files.length} ${t(files.length === 1 ? 'file_one' : 'file_many')}` : '';
+  $('sContact').textContent = [$('name').value.trim(), state.email].filter(Boolean).join(', ');
 }
 
 const mobile = (value) => value.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '').replace(/^0(?=\d{10}$)/, '');
 
+const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+
 const validators = {
-  1: () => Boolean(state.emailToken),
-  2: () => {
-    const phone = mobile($('contactPhone').value);
-    return fieldError($('name'), $('name').value.trim().length < 2 ? t('err_name_required') : '')
-      && fieldError($('contactPhone'), phone && !/^[6-9]\d{9}$/.test(phone) ? t('err_phone') : '');
+  1: () => {
+    if (!state.type) showMessage(t('err_choose'));
+    return Boolean(state.type);
   },
+  2: () => fieldError($('description'), $('description').value.trim().length < 20 ? t('err_desc_short') : '')
+    && fieldError($('date'), $('date').value > today() ? t('err_date_future') : ''),
   3: () => {
-    const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-    return fieldError($('date'), $('date').value > today ? t('err_date_future') : '')
-      && fieldError($('description'), $('description').value.trim().length < 20 ? t('err_desc_short') : '');
-  },
-  4: () => {
     if (state.files.some((f) => f.checking)) { showMessage(t('err_files_checking')); return false; }
     return true;
+  },
+  4: () => {
+    const phone = mobile($('contactPhone').value);
+    if (!fieldError($('name'), $('name').value.trim().length < 2 ? t('err_name_required') : '')) return false;
+    if (!state.emailToken) {
+      if ($('emailCodeField').hidden) fieldError($('email'), t('err_verify_email')); else fieldError($('emailCode'), t('err_otp_required'));
+      return false;
+    }
+    return fieldError($('contactPhone'), phone && !/^[6-9]\d{9}$/.test(phone) ? t('err_phone') : '');
   },
 };
 
@@ -133,7 +208,7 @@ function setupVerification(kind, field) {
       $(`${kind}Done`).textContent = `${value} ${t('verified')}`;
       $(`${kind}Done`).hidden = false;
       if (kind === 'phone') { $('contactPhone').value = value; $('contactPhone').readOnly = true; }
-      if (kind === 'email') { $('verifyNext').disabled = false; $('verifyNext').focus(); }
+      updateSheet();
     } catch (error) {
       fieldError(code, error.message);
     } finally {
@@ -150,7 +225,6 @@ function resetEmail() {
   $('emailField').hidden = false;
   $('emailCodeField').hidden = true;
   $('emailDone').hidden = true;
-  $('verifyNext').disabled = true;
   $('email').focus();
 }
 
@@ -206,15 +280,23 @@ async function addFiles(list) {
 function renderFiles() {
   $('fileList').replaceChildren(...state.files.map((entry) => {
     const item = document.createElement('li');
+    let thumb;
+    if (!entry.problem && /^image\/(png|jpeg|webp|gif)$/.test(entry.file.type)) {
+      entry.preview ||= URL.createObjectURL(entry.file);
+      thumb = Object.assign(document.createElement('img'), { className: 'thumb', src: entry.preview, alt: '' });
+    } else {
+      thumb = Object.assign(document.createElement('span'), { className: 'thumb', textContent: entry.file.name.split('.').pop().slice(0, 4).toUpperCase() });
+    }
     const name = Object.assign(document.createElement('span'), { className: 'name', textContent: entry.file.name });
     if (entry.problem) name.append(Object.assign(document.createElement('div'), { className: 'field-error', textContent: `${t('will_not_send')} ${entry.problem}` }));
-    const size = Object.assign(document.createElement('span'), { className: 'muted nowrap', textContent: entry.checking ? t('checking') : formatSize(entry.file.size) });
+    const size = Object.assign(document.createElement('span'), { className: 'muted nowrap size', textContent: entry.checking ? t('checking') : formatSize(entry.file.size) });
     const remove = Object.assign(document.createElement('button'), { type: 'button', className: 'btn link', textContent: t('remove') });
     remove.setAttribute('aria-label', `${t('remove')} ${entry.file.name}`);
-    remove.addEventListener('click', () => { state.files = state.files.filter((f) => f !== entry); renderFiles(); });
-    item.append(name, size, remove);
+    remove.addEventListener('click', () => { if (entry.preview) URL.revokeObjectURL(entry.preview); state.files = state.files.filter((f) => f !== entry); renderFiles(); });
+    item.append(thumb, name, size, remove);
     return item;
   }));
+  updateSheet();
 }
 
 const formatSize = (bytes) => bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
@@ -223,7 +305,7 @@ const usableFiles = () => state.files.filter((f) => !f.problem).map((f) => f.fil
 /* Review and submit */
 function buildReview() {
   const rows = [
-    ['full_name', $('name').value], ['email_label', state.email], ['mobile_label', $('contactPhone').value], ['address_label', $('address').value],
+    ['sheet_type', state.type && t(`type_${state.type}`)], ['full_name', $('name').value], ['email_label', state.email], ['mobile_label', $('contactPhone').value], ['address_label', $('address').value],
     ['incident_date_label', $('date').value], ['incident_location_label', $('location').value], ['desc_label', $('description').value.trim()],
     ['step_evidence', usableFiles().map((f) => f.name).join('\n')],
   ];
@@ -235,12 +317,13 @@ function buildReview() {
 
 async function submit(event) {
   event.preventDefault();
-  if (state.step !== 5) return;
+  if (state.step !== STEPS) return;
   if (!$('declare').checked) { showMessage(t('err_declare')); return; }
   const form = new FormData();
   form.append('otp_session_token', state.emailToken);
   if (state.phoneToken) form.append('phone_otp_token', state.phoneToken);
   if (state.digilockerToken) form.append('digilocker_session_token', state.digilockerToken);
+  form.append('incident_type', state.type);
   form.append('complainant_name', $('name').value.trim());
   form.append('complainant_phone', mobile($('contactPhone').value));
   form.append('complainant_address', $('address').value.trim());
@@ -260,7 +343,7 @@ async function submit(event) {
   } catch (error) {
     button.disabled = false;
     button.textContent = t('submit_btn');
-    if (error.status === 401) { goTo(1); resetEmail(); }
+    if (error.status === 401) { goTo(4); resetEmail(); }
     showMessage(error.message);
   }
 }
@@ -268,7 +351,6 @@ async function submit(event) {
 function showReceipt() {
   const r = state.receipt;
   $('wizard').hidden = true;
-  $('aside').hidden = true;
   $('caseNumber').textContent = r.case_number;
   $('hash').textContent = r.content_hash;
   $('trackLink').href = `/track/${encodeURIComponent(r.case_number)}`;
@@ -299,29 +381,48 @@ async function downloadAcknowledgement() {
 
 /* Draft: kept for this browser tab only, never the verification tokens */
 function saveDraft() {
-  try { sessionStorage.setItem(DRAFT_KEY, JSON.stringify(Object.fromEntries(DRAFT_FIELDS.map((f) => [f, $(f).value])))); } catch { /* storage unavailable */ }
+  try { sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ type: state.type, ...Object.fromEntries(DRAFT_FIELDS.map((f) => [f, $(f).value])) })); } catch { /* storage unavailable */ }
 }
 function restoreDraft() {
-  try { Object.entries(JSON.parse(sessionStorage.getItem(DRAFT_KEY) || '{}')).forEach(([f, v]) => { if (DRAFT_FIELDS.includes(f)) $(f).value = v; }); } catch { /* ignore */ }
+  try {
+    const draft = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || '{}');
+    DRAFT_FIELDS.forEach((f) => { if (typeof draft[f] === 'string') $(f).value = draft[f]; });
+    return draft.type || '';
+  } catch { return ''; }
 }
 
 function updateCounter() { $('counter').textContent = `${$('description').value.length.toLocaleString('en-IN')} / 5,000`; }
 
 initI18n();
-restoreDraft();
+const asked = new URLSearchParams(location.search).get('type');
+const saved = restoreDraft();
+if (asked || saved) chooseType(asked || saved);
 updateCounter();
+updateSheet();
+$('date').max = today();
 setupVerification('email', 'email');
 setupVerification('phone', 'phone');
 setupDigilocker();
+
+document.querySelectorAll('[name="incident_type"]').forEach((input) => input.addEventListener('change', () => { chooseType(input.value); saveDraft(); }));
 $('emailChange').addEventListener('click', resetEmail);
-$('description').addEventListener('input', updateCounter);
-$('form').addEventListener('input', saveDraft);
+$('form').addEventListener('input', () => { updateCounter(); updateSheet(); showPrompts(); saveDraft(); });
 $('form').addEventListener('submit', submit);
 $('form').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.preventDefault(); });
 $('files').addEventListener('change', (e) => addFiles([...e.target.files]));
+['dragover', 'dragleave', 'drop'].forEach((kind) => $('drop').addEventListener(kind, (e) => {
+  e.preventDefault();
+  $('drop').classList.toggle('over', kind === 'dragover');
+  if (kind === 'drop') addFiles([...e.dataTransfer.files]);
+}));
 $('download').addEventListener('click', downloadAcknowledgement);
 document.querySelectorAll('[data-next]').forEach((b) => b.addEventListener('click', () => { if (validators[state.step]()) goTo(state.step + 1); }));
 document.querySelectorAll('[data-back]').forEach((b) => b.addEventListener('click', () => goTo(state.step - 1)));
-document.addEventListener('languagechange', () => { renderFiles(); if (state.step === 5) buildReview(); });
-goTo(1, false);
+document.addEventListener('languagechange', () => {
+  showProgress(); renderFiles(); showPrompts();
+  if (state.type) chooseType(state.type);
+  if (state.step === STEPS) buildReview();
+});
+// Someone who chose on the front page goes straight to writing, unless there is urgent advice to read first.
+goTo(asked && state.type && !ADVICE[state.type] ? 2 : 1, false);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
