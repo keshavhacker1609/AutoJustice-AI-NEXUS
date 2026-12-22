@@ -1,8 +1,8 @@
-# AutoJustice AI NEXUS — Complete Setup Guide
+# AutoJustice Nexus — Complete Setup Guide
 
 ## What This Is
-A FastAPI + Jinja2 web platform for AI-driven digital forensics and cyber crime complaint triage.  
-**Stack:** Python 3.11/3.12, FastAPI, SQLAlchemy, Google Gemini AI, Tesseract OCR, ReportLab PDF.
+A FastAPI web application for cybercrime complaint intake and case management.  
+**Stack:** Python 3.11 to 3.13, FastAPI, SQLAlchemy, scikit-learn, Tesseract OCR, ReportLab. Google Gemini is optional.
 
 ---
 
@@ -48,15 +48,11 @@ pip install -r requirements.txt
 Edit `backend/.env` and set your values:
 
 ```env
-# REQUIRED: Your Gemini API key
-# Get it free at: https://makersuite.google.com/app/apikey
-GEMINI_API_KEY=your-actual-api-key-here
-
 # REQUIRED: Full path to Tesseract on Windows
 TESSERACT_PATH=C:/Program Files/Tesseract-OCR/tesseract.exe
 
 # Change this before going live!
-DEFAULT_ADMIN_PASSWORD=YourStrongPassword@2024!
+DEFAULT_ADMIN_PASSWORD=choose-a-strong-password
 
 # Generate a new secret key (run in Python):
 # python -c "import secrets; print(secrets.token_hex(32))"
@@ -75,7 +71,6 @@ Open your browser:
 - **Officer Login:** http://localhost:8000/login
 - **Police Dashboard:** http://localhost:8000/dashboard (login first)
 - **Case Tracking:** http://localhost:8000/track
-- **API Docs:** http://localhost:8000/api/docs
 
 **Default login:** `admin` / (whatever you set in `DEFAULT_ADMIN_PASSWORD`)
 
@@ -119,7 +114,7 @@ Create `.vscode/launch.json`:
 # In project root
 git init
 git add .
-git commit -m "feat: AutoJustice AI NEXUS v2.0 - initial commit"
+git commit -m "feat: AutoJustice Nexus v2.0 - initial commit"
 ```
 
 ### Step 2: Create GitHub Repository
@@ -166,7 +161,7 @@ In the Render service → **Environment** tab, add these manually:
 
 | Variable | Value |
 |----------|-------|
-| `GEMINI_API_KEY` | Your Gemini API key |
+| `GEMINI_ENABLED`, `GEMINI_API_KEY` | Optional. When enabled, uncertain complaints and evidence images are sent to Google |
 | `DEFAULT_ADMIN_PASSWORD` | A strong password (NOT the default) |
 
 All other variables are defined in `render.yaml` and set automatically.
@@ -212,8 +207,8 @@ Render's filesystem is **ephemeral** — uploaded files and generated FIRs are s
 - Use **Render Disks** (persistent storage) — add to `render.yaml`
 - OR integrate **AWS S3 / Cloudflare R2** for file storage
 
-### AI Fallback Mode
-If `GEMINI_API_KEY` is not set or invalid, the system automatically falls back to rule-based detection. Core functionality (case tracking, FIR generation, dashboard) works without Gemini. AI-powered analysis (triage, fake detection, entity extraction) requires a valid key.
+### Optional external analysis
+Gemini is optional and off by default. All analysis works without it.
 
 ### Database Migration (SQLite → PostgreSQL)
 When `DATABASE_URL` points to PostgreSQL, the app automatically creates tables on first start (via `Base.metadata.create_all`). No migration tool needed for initial setup.

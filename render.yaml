@@ -1,4 +1,4 @@
-# AutoJustice AI NEXUS — Render Deployment Configuration
+# AutoJustice Nexus — Render Deployment Configuration
 # Uses Docker runtime so Tesseract OCR system package is available.
 # Docs: https://render.com/docs/docker
 
@@ -14,7 +14,7 @@ services:
     envVars:
       # ── Core ──────────────────────────────────────────────────────────────────
       - key: APP_NAME
-        value: AutoJustice AI NEXUS
+        value: AutoJustice Nexus
       - key: APP_VERSION
         value: "2.0.0"
       - key: DEBUG
@@ -37,8 +37,10 @@ services:
       # ── AI / Gemini ───────────────────────────────────────────────────────────
       - key: GEMINI_API_KEY
         sync: false                  # SET THIS MANUALLY in Render dashboard
+      - key: GEMINI_ENABLED
+        value: "false"               # true sends uncertain complaints and evidence images to Google
       - key: GEMINI_MODEL
-        value: gemini-2.0-flash
+        value: gemini-flash-latest
 
       # ── Database ──────────────────────────────────────────────────────────────
       - key: DATABASE_URL
@@ -59,12 +61,6 @@ services:
         value: tesseract             # Installed via apt in Dockerfile
 
       # ── Risk Engine ───────────────────────────────────────────────────────────
-      - key: HIGH_RISK_THRESHOLD
-        value: "0.70"
-      - key: MEDIUM_RISK_THRESHOLD
-        value: "0.40"
-      - key: FAKE_REPORT_THRESHOLD
-        value: "0.45"
       - key: ELA_QUALITY
         value: "90"
       - key: ELA_TAMPER_THRESHOLD
@@ -99,6 +95,9 @@ services:
         sync: false                  # SET MANUALLY: your Fast2SMS API key
       - key: TWOFACTOR_API_KEY
         sync: false                  # Optional: 2Factor.in key (needs DLT)
+
+      - key: PUBLIC_URL
+        value: https://autojustice-ai-nexus-sh19.onrender.com
 
       # ── CORS (allow production domain) ────────────────────────────────────────
       - key: ALLOWED_ORIGINS

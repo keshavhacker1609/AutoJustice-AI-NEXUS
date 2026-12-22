@@ -1,6 +1,5 @@
 """
-AutoJustice AI NEXUS v2.0 — Development Server Launcher
-Run this file to start the application: python3.12 run.py
+Development server: python run.py
 """
 import sys
 import os
@@ -37,13 +36,9 @@ def find_python():
 
 
 def check_env():
-    env_path = Path(__file__).parent / "backend" / ".env"
-    if not env_path.exists():
-        print("\n  WARNING: backend/.env not found.")
-        print("  Copy .env.example to backend/.env and fill in your GEMINI_API_KEY.")
-        print("  The system will run in FALLBACK mode (rule-based AI, no Gemini).\n")
-        return False
-    return True
+    if not (Path(__file__).parent / "backend" / ".env").exists():
+        print("\n  backend/.env not found; using defaults. Copy .env.example to backend/.env to configure.")
+        print("  The administrator password will be shown once in the log below.\n")
 
 
 def check_deps():
@@ -57,9 +52,13 @@ def check_deps():
     except ImportError:
         missing.append("sqlalchemy")
     try:
-        import passlib
+        import bcrypt
     except ImportError:
-        missing.append("passlib[bcrypt]")
+        missing.append("bcrypt")
+    try:
+        import sklearn
+    except ImportError:
+        missing.append("scikit-learn")
     try:
         import jose
     except ImportError:
@@ -81,8 +80,7 @@ def check_deps():
 
 def main():
     print("=" * 60)
-    print("  AutoJustice AI NEXUS v2.0")
-    print("  AI-Driven Digital Forensics & Threat Triage Platform")
+    print("  AutoJustice Nexus")
     print("=" * 60)
 
     check_env()
@@ -98,10 +96,6 @@ def main():
     print("  Track Case        ->  http://localhost:8000/track")
     print("  Officer Login     ->  http://localhost:8000/login")
     print("  Police Dashboard  ->  http://localhost:8000/dashboard")
-    print("  API Docs          ->  http://localhost:8000/api/docs")
-    print()
-    print("  Default login: admin / <see backend/.env DEFAULT_ADMIN_PASSWORD>")
-    print("  IMPORTANT: Change the default password before deploying!")
     print()
     print("  Press Ctrl+C to stop.\n")
 
@@ -111,7 +105,7 @@ def main():
         python_exec, "-m", "uvicorn",
         "main:app",
         "--reload",
-        "--host", "0.0.0.0",
+        "--host", "127.0.0.1",
         "--port", "8000",
         "--log-level", "info",
     ])

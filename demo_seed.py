@@ -1,5 +1,5 @@
 """
-AutoJustice AI NEXUS - Demo Data Seeder
+AutoJustice Nexus - Demo Data Seeder
 Seeds the database with 52 realistic cybercrime cases for hackathon demonstration.
 Run: python demo_seed.py
 """
@@ -1806,10 +1806,18 @@ def seed():
 
         print(f"  Seeding {len(DEMO_CASES)} demo cases...")
         import hashlib
+        from services.ai_triage_service import AITriageService
+        from services.fake_detection_service import FakeDetectionService
+        triage, credibility = AITriageService(), FakeDetectionService()
 
         for i, case in enumerate(DEMO_CASES):
             now = datetime.utcnow() - timedelta(days=case.get("days_ago", 0))
 
+            result = triage.analyze(case["incident_description"])
+            check = credibility.analyze(case["incident_description"])
+            status = {"FIR_GENERATED": "COMPLAINT_REGISTERED"}.get(case["status"], case["status"])
+            if check.recommendation == "REJECT" and status == "COMPLAINT_REGISTERED":
+                status = "TRIAGED"
             content_str = case["incident_description"] + case["complainant_name"]
             content_hash = hashlib.sha256(content_str.encode()).hexdigest()
 
@@ -1827,21 +1835,21 @@ def seed():
                 incident_description=case["incident_description"],
                 incident_date=case.get("incident_date"),
                 incident_location=case.get("incident_location"),
-                risk_level=case["risk_level"],
-                risk_score=case["risk_score"],
-                crime_category=case["crime_category"],
-                crime_subcategory=case["crime_subcategory"],
-                ai_summary=case["ai_summary"],
-                entities=case.get("entities", {}),
-                bns_sections=case["bns_sections"],
-                authenticity_score=case["authenticity_score"],
-                is_flagged_fake=case.get("is_flagged_fake", False),
-                fake_flags=case.get("fake_flags", []),
-                fake_recommendation=case["fake_recommendation"],
+                risk_level=result.risk_level,
+                risk_score=result.risk_score,
+                crime_category=result.crime_category,
+                crime_subcategory=result.crime_subcategory,
+                ai_summary=result.ai_summary,
+                entities=result.entities,
+                bns_sections=result.bns_sections if check.recommendation == "GENUINE" else [],
+                authenticity_score=check.authenticity_score,
+                is_flagged_fake=check.recommendation == "REJECT",
+                fake_flags=check.flags,
+                fake_recommendation=check.recommendation,
                 content_hash=content_hash,
-                status=case["status"],
-                fir_path=f"CR_{case_number}.pdf" if case["status"] in ("FIR_GENERATED", "COMPLAINT_REGISTERED") else None,
-                fir_generated_at=now if case["status"] in ("FIR_GENERATED", "COMPLAINT_REGISTERED") else None,
+                status=status,
+                fir_path=f"CR_{case_number}.pdf" if status == "COMPLAINT_REGISTERED" else None,
+                fir_generated_at=now if status == "COMPLAINT_REGISTERED" else None,
             )
             db.add(report)
 
@@ -1852,13 +1860,12 @@ def seed():
                 action="REPORT_SUBMITTED",
                 actor="SYSTEM (DEMO SEED)",
                 details={
-                    "risk_level": case["risk_level"],
-                    "authenticity_score": case["authenticity_score"],
+                    "risk_level": result.risk_level,
                     "demo": True
                 }
             ))
 
-            if case["status"] in ("FIR_GENERATED", "COMPLAINT_REGISTERED"):
+            if status == "COMPLAINT_REGISTERED":
                 db.add(AuditLog(
                     id=str(uuid.uuid4()),
                     report_id=report.id,
@@ -1869,21 +1876,7 @@ def seed():
                 ))
 
         db.commit()
-        print(f"  ✓ Seeded {len(DEMO_CASES)} cases successfully!")
-
-        # Summary
-        from sqlalchemy import func
-        high   = db.query(func.count(Report.id)).filter(Report.risk_level == "HIGH").scalar()
-        medium = db.query(func.count(Report.id)).filter(Report.risk_level == "MEDIUM").scalar()
-        low    = db.query(func.count(Report.id)).filter(Report.risk_level == "LOW").scalar()
-        fakes  = db.query(func.count(Report.id)).filter(Report.is_flagged_fake == True).scalar()
-        firs   = db.query(func.count(Report.id)).filter(Report.status == "FIR_GENERATED").scalar()
-
-        print(f"  ├─ HIGH risk:   {high}")
-        print(f"  ├─ MEDIUM risk: {medium}")
-        print(f"  ├─ LOW risk:    {low}")
-        print(f"  ├─ Fake flagged: {fakes}")
-        print(f"  └─ Complaint Reports: {firs}")
+        print(f"  Seeded {len(DEMO_CASES)} cases successfully!")
 
     except Exception as e:
         db.rollback()
@@ -1895,7 +1888,7 @@ def seed():
 
 if __name__ == "__main__":
     print("=" * 50)
-    print("  AutoJustice AI NEXUS — Demo Seeder")
+    print("  AutoJustice Nexus — Demo Seeder")
     print("=" * 50)
     seed()
     print("\n  Dashboard ready with demo data!")

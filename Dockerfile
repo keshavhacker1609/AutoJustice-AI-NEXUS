@@ -1,15 +1,17 @@
 # ─────────────────────────────────────────────────────────────────────────────
-# AutoJustice AI NEXUS — Dockerfile
+# AutoJustice Nexus — Dockerfile
 # Multi-stage build: slim Python + Tesseract OCR
 # ─────────────────────────────────────────────────────────────────────────────
 FROM python:3.11-slim AS base
 
-# Install system dependencies: Tesseract + poppler (for pdf2image) + build tools
+# Tesseract with Hindi, a Devanagari font for PDFs, ffprobe for video metadata, curl for health checks
 RUN apt-get update && apt-get install -y --no-install-recommends \
     tesseract-ocr \
     tesseract-ocr-hin \
     tesseract-ocr-eng \
-    poppler-utils \
+    fonts-lohit-deva \
+    ffmpeg \
+    curl \
     libgl1 \
     libglib2.0-0 \
     gcc \
@@ -33,6 +35,8 @@ RUN mkdir -p backend/uploads backend/firs \
 # Set environment variables
 ENV PYTHONPATH=/app/backend
 ENV TESSERACT_PATH=tesseract
+# The image is always run behind a proxy (Render, HF Spaces, nginx) that sets X-Forwarded-For.
+ENV TRUST_PROXY=true
 
 USER appuser
 

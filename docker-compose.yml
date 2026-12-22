@@ -1,7 +1,7 @@
 version: "3.9"
 
 # ─────────────────────────────────────────────────────────────────────────────
-# AutoJustice AI NEXUS — Docker Compose
+# AutoJustice Nexus — Docker Compose
 # Services: app (FastAPI), nginx (reverse proxy)
 # For PostgreSQL production: uncomment the db and redis services
 # ─────────────────────────────────────────────────────────────────────────────
