@@ -30,10 +30,6 @@ backend/.env
 backend/uploads/
 backend/firs/
 
-# ML model artifacts
-backend/ml/models/*.pkl
-backend/ml/models/*.joblib
-backend/ml/models/*.h5
 *.pkl
 *.joblib
 
