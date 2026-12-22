@@ -262,7 +262,7 @@ def send_test_email(admin: OfficerUser = Depends(require_admin)):
     if not admin.email:
         raise HTTPException(400, "Add an email address to your account first.")
     sent, reason = mailer.send(admin.email, f"Test message from {settings.app_name}", layout("Email is working", "<p>Verification codes can be sent.</p>"))
-    return {"sent": sent, "to": mailer.mask(admin.email), "reason": reason}
+    return {"sent": sent, "to": mailer.mask(admin.email), "reason": reason, "advice": mailer.advice(reason)}
 
 
 @router.put("/me/email")
@@ -442,7 +442,7 @@ def send_otp(body: SendOTPRequest):
 
     otp = f"{secrets.randbelow(1_000_000):06d}"
     if channel == "email":
-        if settings.smtp_enabled:
+        if settings.mail_enabled:
             sent = mailer.send(identifier, f"Your verification code for {settings.app_name}", _otp_email(otp))[0]
         else:
             sent = settings.debug
@@ -452,7 +452,7 @@ def send_otp(body: SendOTPRequest):
         failure = "We could not send the SMS. Phone verification is optional; please continue with email."
     if not sent:
         raise HTTPException(503, failure)
-    if settings.debug and not (settings.smtp_enabled if channel == "email" else settings.sms_enabled):
+    if settings.debug and not (settings.mail_enabled if channel == "email" else settings.sms_enabled):
         logger.warning("DEBUG MODE: no provider configured; verification code for %s is %s", identifier, otp)
 
     _otp_store[identifier] = {"otp": otp, "sent_at": now, "expires_at": now + OTP_TTL, "attempts": 0, "channel": channel}

@@ -106,6 +106,21 @@ Create `.vscode/launch.json`:
 
 ---
 
+## Email: sending codes to everyone
+
+Citizens must receive a code by email before they can file. Brevo's free plan sends 300 emails a day to any address and needs no domain.
+
+1. Create an account at https://www.brevo.com and confirm your email address.
+2. Under **Senders**, add the address messages should come from, and open the confirmation link Brevo sends to it.
+3. Under **SMTP & API > API keys**, create a key. It starts with `xkeysib-`. The SMTP key (`xsmtpsib-`) does not work.
+4. Under **Settings > Security > Authorized IPs**, turn off blocking for the API. Hosts such as Hugging Face and Render change address, and Brevo would block them.
+5. Add the key to the host as a secret named `BREVO_API_KEY` and restart.
+6. Sign in as an administrator, open **My account**, and press **Send test email to me**. Then try a different person's address on the complaint form.
+
+Resend also works, but only after you verify a domain you own; its shared `onboarding@resend.dev` address reaches only the account owner.
+
+---
+
 ## PART 2 — Push to GitHub
 
 ### Step 1: Initialize Git Repository

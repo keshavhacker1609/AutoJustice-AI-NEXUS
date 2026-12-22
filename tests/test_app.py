@@ -207,7 +207,7 @@ def test_resend_falls_back_to_its_shared_sender(monkeypatch):
     from types import SimpleNamespace
     from services import mailer
     monkeypatch.setattr(mailer, "settings", SimpleNamespace(
-        smtp_enabled=True, smtp_host="smtp.resend.com", smtp_from_email="me@gmail.com", smtp_username="x", smtp_password="k", app_name="App"))
+        mail_enabled=True, brevo_api_key="", smtp_host="smtp.resend.com", smtp_from_email="me@gmail.com", smtp_username="x", smtp_password="k", app_name="App"))
     senders = []
 
     def post(url, json, **kwargs):
@@ -231,6 +231,43 @@ def test_mail_failure_is_explained_to_administrators_only(client, admin, monkeyp
     public = client.post("/api/auth/send-otp", json={"email": "someone@example.com"})
     assert public.status_code == 503 and "testing emails" not in public.text and "not a problem with your address" in public.text
     assert 'id="mailNotice"' in client.get("/file").text
+
+
+def fake_brevo(monkeypatch, senders, sent, status=201, message=""):
+    from types import SimpleNamespace
+    from services import mailer
+    monkeypatch.setattr(mailer, "_sender_cache", "")
+    monkeypatch.setattr(mailer.settings, "brevo_api_key", " xkeysib-test ")
+    monkeypatch.setattr(mailer.httpx, "get", lambda url, headers, **k: SimpleNamespace(status_code=200, json=lambda: {"senders": senders}))
+
+    def post(url, headers, json, **k):
+        sent.append((headers["api-key"], json["sender"]["email"], json["to"][0]["email"]))
+        return SimpleNamespace(status_code=status, json=lambda: {"message": message})
+    monkeypatch.setattr(mailer.httpx, "post", post)
+    return mailer
+
+
+def test_brevo_key_alone_is_enough_and_uses_a_confirmed_sender(client, monkeypatch):
+    sent = []
+    fake_brevo(monkeypatch, [{"email": "old@example.com", "active": False}, {"email": "Station@example.com", "active": True}], sent)
+    assert client.post("/api/auth/send-otp", json={"email": "anyone@elsewhere.org"}).status_code == 200
+    assert sent == [("xkeysib-test", "station@example.com", "anyone@elsewhere.org")]
+    assert 'id="mailNotice"' not in client.get("/file").text
+
+
+@pytest.mark.parametrize("status,message,expected", [
+    (401, "We have detected you are using an unrecognised IP address 1.2.3.4", "Authorized IPs"), (401, "Key not found", "xkeysib-"),
+    (400, "Sending has been rejected because the sender you used x@y.z is not valid", "Senders")])
+def test_brevo_failures_come_with_instructions(monkeypatch, status, message, expected):
+    mailer = fake_brevo(monkeypatch, [{"email": "a@b.co", "active": True}], [], status, message)
+    ok, reason = mailer.send("x@example.com", "s", "h")
+    assert not ok and expected in mailer.advice(reason)
+
+
+def test_brevo_without_a_confirmed_sender(monkeypatch):
+    mailer = fake_brevo(monkeypatch, [], [])
+    ok, reason = mailer.send("x@example.com", "s", "h")
+    assert not ok and "confirmation link" in mailer.advice(reason)
 
 
 def test_reported_type_settles_unclear_wording_and_only_raises_priority(client, admin, file_complaint):

@@ -187,7 +187,7 @@ def system_health(db: Session = Depends(get_db), officer: OfficerUser = Depends(
         "station": settings.station_name,
         "assistant_enabled": bool(settings.gemini_enabled and settings.gemini_api_key),
         "text_recognition": OCRService.available(),
-        "email_enabled": settings.smtp_enabled, "email_ok": mailer.last_attempt["ok"], "email_reason": mailer.last_attempt["reason"],
+        "email_enabled": settings.mail_enabled, "email_advice": mailer.advice(mailer.last_attempt["reason"]), "email_owner_only": mailer.owner_only(), "email_ok": mailer.last_attempt["ok"], "email_reason": mailer.last_attempt["reason"],
         "storage_temporary": bool(os.environ.get("SPACE_ID")) and not str(UPLOAD_PATH).startswith("/data") or str(UPLOAD_PATH).startswith("/tmp"),
         "submissions_last_hour": recent_submissions,
         "high_risk_last_24h": recent_high_risk,

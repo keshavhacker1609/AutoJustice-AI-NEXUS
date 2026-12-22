@@ -265,7 +265,7 @@ const actions = {
   reload: () => route(),
   'test-email': async () => {
     const result = await attempt(() => api('/api/auth/test-email', { method: 'POST' }));
-    if (result) { toast(result.sent ? `Sent to ${result.to}. Check your inbox.` : result.reason, !result.sent); route(); }
+    if (result) { toast(result.sent ? `Sent to ${result.to}. Check your inbox.` : 'The test email could not be sent. See the reason under System.', !result.sent); route(); }
   },
   prev: () => { filters.offset = Math.max(0, filters.offset - PAGE_SIZE); attempt(loadCases); },
   next: () => { filters.offset += PAGE_SIZE; attempt(loadCases); },
@@ -346,7 +346,8 @@ async function account() {
   const [health, profile] = await Promise.all([api('/api/dashboard/system-health'), api('/api/auth/me')]);
   const mail = !health.email_enabled ? 'Off. Complaints cannot be filed.' : health.email_ok === false ? `Failing. ${health.email_reason}` : health.email_ok ? 'Working' : 'Not used since the last restart';
   main.innerHTML = html`<h1>My account</h1><p class="muted">${me.name}, ${ROLES[me.role] || me.role}</p>
-    <section class="panel" style="max-width:620px"><h2>System</h2>${health.email_enabled && health.email_ok !== false ? '' : html`<p class="note error">Citizens cannot verify their email, so they cannot file complaints. Fix the mail settings.</p>`}
+    <section class="panel" style="max-width:620px"><h2>System</h2>${health.email_enabled && health.email_ok !== false ? '' : html`<p class="note error">Citizens cannot verify their email, so they cannot file complaints. ${health.email_advice || 'Set BREVO_API_KEY; the steps are in SETUP.md.'}</p>`}
+      ${health.email_owner_only ? html`<p class="note error">Codes reach only the owner of the Resend account, not the public, even if a test succeeds. Set BREVO_API_KEY, or verify a domain with Resend.</p>` : ''}
       ${health.storage_temporary ? html`<p class="note warn">Evidence files are on temporary storage and are erased when the server restarts.</p>` : ''}
       ${facts([['Email', mail],['Text recognition', health.text_recognition ? 'Working' : 'Not available; text in images is not read'], ['External service', health.assistant_enabled ? 'On; uncertain complaints and evidence images are sent to Google Gemini' : 'Off; complaints are not sent outside this server']])}
       ${me.role === 'admin' ? html`<p style="margin:16px 0 0"><button class="btn" data-action="test-email">Send test email to me</button></p>` : ''}</section>

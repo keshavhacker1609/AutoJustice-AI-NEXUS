@@ -9,7 +9,7 @@ WORK = Path(tempfile.mkdtemp(prefix="autojustice-tests-"))
 os.environ.update({
     "DATABASE_URL": f"sqlite:///{(WORK / 'test.db').as_posix()}", "UPLOAD_DIR": str(WORK / "uploads"), "FIR_OUTPUT_DIR": str(WORK / "reports"),
     "SECRET_KEY": "test-key-that-is-long-enough-for-hs256", "DEFAULT_ADMIN_PASSWORD": "test-admin-password", "RATE_LIMIT_ENABLED": "false",
-    "SMTP_ENABLED": "false", "SMS_ENABLED": "false", "GEMINI_ENABLED": "false", "GEMINI_API_KEY": "", "DEBUG": "false",
+    "SMTP_ENABLED": "false", "BREVO_API_KEY": "", "SMS_ENABLED": "false", "GEMINI_ENABLED": "false", "GEMINI_API_KEY": "", "DEBUG": "false",
     "STATION_STATE": "Maharashtra", "DIGILOCKER_CLIENT_ID": "",
 })
 if sys.platform == "win32" and Path("C:/Program Files/Tesseract-OCR/tesseract.exe").exists():

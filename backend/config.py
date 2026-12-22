@@ -56,6 +56,8 @@ class Settings(BaseSettings):
 
 
     # ─── Notifications (SMTP) ─────────────────────────────────────────
+    # Simplest setup: a Brevo API key alone. The confirmed sender is looked up from the account.
+    brevo_api_key: str = Field(default="")
     smtp_enabled: bool = Field(default=False)
     smtp_host: str = Field(default="smtp.gmail.com")
     smtp_port: int = Field(default=587)
@@ -88,6 +90,10 @@ class Settings(BaseSettings):
     station_code: str = Field(default="CC-001")
     station_state: str = Field(default="Maharashtra")
     station_district: str = Field(default="Mumbai City")
+
+    @property
+    def mail_enabled(self) -> bool:
+        return bool(self.brevo_api_key) or self.smtp_enabled
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 

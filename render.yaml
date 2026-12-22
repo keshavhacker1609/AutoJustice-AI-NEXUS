@@ -72,19 +72,9 @@ services:
       - key: RATE_LIMIT_SUBMISSIONS_PER_HOUR
         value: "5"
 
-      # ── SMTP Email (Brevo — free 300/day, any recipient, no custom domain needed) ─
-      - key: SMTP_ENABLED
-        value: "true"
-      - key: SMTP_HOST
-        value: smtp-relay.brevo.com
-      - key: SMTP_PORT
-        value: "587"
-      - key: SMTP_USERNAME
-        sync: false                  # SET MANUALLY: your Brevo login email
-      - key: SMTP_PASSWORD
-        sync: false                  # SET MANUALLY: Brevo SMTP key (Account > SMTP & API > Generate SMTP Key)
-      - key: SMTP_FROM_EMAIL
-        sync: false                  # SET MANUALLY: same as SMTP_USERNAME
+      # ── Email (Brevo: free 300 a day, no domain needed) ──────────────────────
+      - key: BREVO_API_KEY
+        sync: false                  # SET MANUALLY: API key starting with xkeysib-. Steps in SETUP.md
 
       # ── SMS OTP (Fast2SMS — works without DLT registration in India) ──────────
       - key: SMS_ENABLED

@@ -41,7 +41,7 @@ To try it without a mail service, set `DEBUG=true`; verification codes then appe
 | `SECRET_KEY` | Signs officer sessions. Without it, officers are signed out at every restart. |
 | `DEFAULT_ADMIN_PASSWORD` | First administrator, used only when the database is empty. |
 | `DATABASE_URL` | Use PostgreSQL. |
-| `SMTP_*` | Required: complaints cannot be filed unless email codes can be sent. |
+| `BREVO_API_KEY` | Required: complaints cannot be filed unless email codes can be sent. Steps in [SETUP.md](SETUP.md). |
 | `TRUST_PROXY` | `true` behind a proxy (already set in the Docker image), otherwise `false`. |
 | `UPLOAD_DIR` | Must be on permanent storage. Evidence on temporary disks is lost at restart. |
 | `DEBUG` | Must be `false`. |
