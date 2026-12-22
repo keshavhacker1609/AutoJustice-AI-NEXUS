@@ -1,0 +1,102 @@
+# split|category|risk|quality|text
+# category: see docs/ANALYSIS.md. risk: HIGH/MEDIUM/LOW. quality: GENUINE (enough detail) / REVIEW (too vague) / REJECT (not a complaint)
+dev|Financial Crime|MEDIUM|GENUINE|On 12 March 2026 a caller posing as HDFC Bank took my OTP and Rs 45,000 was debited by UPI to fraud@ybl. His number was 9876501234.
+dev|Financial Crime|HIGH|GENUINE|My SIM stopped working on 3 Jan 2026 and next morning Rs. 3,40,000 had been transferred out of my SBI account through net banking in five transactions. I never shared any OTP.
+dev|Financial Crime|MEDIUM|GENUINE|i got sms that my kyc is expired and i clicked the link sbi-kyc-update.xyz and after that 18500 rupees got deducted from my account on 5/2/2026
+dev|Financial Crime|MEDIUM|GENUINE|Someone used my ICICI credit card for two purchases of Rs 22,300 on an international website on 18 February 2026. The card is still with me.
+dev|Financial Crime|LOW|GENUINE|A person sent me a UPI collect request on PhonePe saying it is a refund. I entered my PIN and lost Rs 750 on 2 April 2026. The UPI ID was refund.help@ibl.
+dev|Financial Crime|HIGH|GENUINE|Customer care ne AnyDesk install karwaya aur mere account se 1.2 lakh nikal gaye, date 14/01/2026, number 8899001122
+dev|Cyber Fraud|MEDIUM|GENUINE|I ordered a washing machine from an Instagram page on 9 January 2026 and paid Rs 14,999 by Google Pay. Nothing was delivered and the seller has blocked me.
+dev|Cyber Fraud|HIGH|GENUINE|I was added to a Telegram group for stock tips and invested Rs 8,50,000 through their app between November and January. The app shows profit but withdrawal is refused unless I pay more tax.
+dev|Cyber Fraud|MEDIUM|GENUINE|A recruiter from a company called BrightPath Careers offered me a data entry job and collected Rs 6,500 as registration fee on 21/11/2025. After payment the phone 7700112233 is switched off.
+dev|Cyber Fraud|MEDIUM|GENUINE|I met a woman on a matrimonial site who said she is a doctor in London. She said customs has held her gift parcel and I paid Rs 62,000 to release it.
+dev|Cyber Fraud|LOW|GENUINE|Got a WhatsApp message on 6 March 2026 from +447700900123 saying I won KBC lottery of 25 lakh and to pay processing fee. I did not pay anything but want to report the number.
+dev|Cyber Fraud|HIGH|GENUINE|Task karne ke paise milenge bolkar Telegram par 2,75,000 rupaye le liye, pehle 500 wapas diya tha phir block kar diya
+dev|Online Harassment|MEDIUM|GENUINE|My ex-colleague Suresh Naik keeps sending me abusive messages on WhatsApp every night from 9123456780 even after I blocked him twice. It has been going on since December 2025.
+dev|Online Harassment|HIGH|GENUINE|A man named Vikas Rana is messaging me on Instagram that he will throw acid on me if I do not meet him. He knows my college and followed me home on 11 February 2026.
+dev|Online Harassment|MEDIUM|GENUINE|Some students have made a meme page about me on Instagram and post insulting comments about my body every day. The page is @collegeroasts22.
+dev|Online Harassment|MEDIUM|GENUINE|Unknown person keeps calling at night from different numbers and uses obscene language with my mother. Last call was 04/03/2026 from 9345612780.
+dev|Identity Theft|MEDIUM|GENUINE|Someone took a loan of Rs 40,000 in my name using my PAN card and Aadhaar copy. I came to know on 19 January 2026 when recovery agents called me.
+dev|Identity Theft|MEDIUM|GENUINE|There is a fake Facebook profile with my name and photos sending friend requests to my relatives. Link is facebook.com/rekha.joshi.9981. I did not create it.
+dev|Identity Theft|MEDIUM|GENUINE|My Aadhaar was used to issue three SIM cards I never applied for, I checked on the TAFCOP portal on 2 March 2026.
+dev|Extortion|HIGH|GENUINE|A girl video called me on WhatsApp on 8 March 2026, recorded me and now a man is asking Rs 30,000 or he will send the nude video to my family. Number is 8001234567.
+dev|Extortion|HIGH|GENUINE|I took Rs 5,000 from an instant loan app called CashFly and repaid it, but they are threatening to send morphed photos of me to all my contacts unless I pay Rs 15,000 more.
+dev|Extortion|HIGH|GENUINE|An email says my computer was recorded and demands 0.05 bitcoin within 48 hours otherwise the video goes to my office. I received it on 1 April 2026. I have not paid.
+dev|Extortion|HIGH|GENUINE|Mere photo edit karke blackmail kar raha hai, 20,000 maang raha hai nahi to viral kar dega. Uska number 9988771122 hai
+dev|Child Safety|HIGH|GENUINE|My 13 year old daughter has been getting messages from an adult on Snapchat asking for her pictures without clothes. His username is dark_rider07.
+dev|Child Safety|HIGH|GENUINE|I found a Telegram channel sharing sexual videos of children. The channel link is t.me/xxchannel and I saw it on 7 March 2026.
+dev|Data Breach|HIGH|GENUINE|All files on our clinic's server were encrypted on 25 February 2026 and a note asks for 2 bitcoin to unlock them. Patient records of around 9,000 people are affected.
+dev|Data Breach|MEDIUM|GENUINE|My Gmail account was hacked on 17 January 2026. The recovery phone was changed and I can no longer log in.
+dev|Data Breach|HIGH|GENUINE|A former employee, Nitin Arora, downloaded our full customer database of 60,000 records on 10 December 2025 and is selling it to competitors.
+dev|Impersonation|HIGH|GENUINE|A man in police uniform on Skype said my parcel had drugs, kept me on video call for two days saying I was under digital arrest, and made me transfer Rs 11,00,000 on 4 February 2026.
+dev|Impersonation|MEDIUM|GENUINE|I got a WhatsApp message from someone using my boss's photo and name asking for gift cards. I bought cards worth Rs 20,000 and sent the codes on 13 March 2026.
+dev|Impersonation|MEDIUM|GENUINE|A caller used a voice exactly like my nephew saying he had an accident and needed money. I sent Rs 50,000 on Google Pay to 9012345678 on 28 February 2026.
+dev|Other Cybercrime|MEDIUM|GENUINE|A website is streaming my paid course videos without permission at learnfree-tube.com since January 2026. I hold the copyright.
+dev|Other Cybercrime|LOW|REVIEW|I think there is a virus in my phone, it is slow and shows ads.
+dev|Cyber Fraud|LOW|REVIEW|I lost money in online fraud. Please investigate.
+dev|Other Cybercrime|LOW|REVIEW|Someone did something wrong to me on the internet and I want justice please help me immediately.
+dev|Data Breach|MEDIUM|REVIEW|My Instagram is hacked please help
+dev|Online Harassment|LOW|REVIEW|Somebody is harassing me online.
+dev|Financial Crime|LOW|REVIEW|Money was deducted from my account without permission please look into it.
+dev|Extortion|HIGH|REVIEW|An unknown person is blackmailing me with my private photos. I am scared.
+dev|Other Cybercrime|LOW|REJECT|test test test test test test test
+dev|Other Cybercrime|LOW|REJECT|asdf ghjk qwerty zxcv lkjh poiu mnbv
+dev|Other Cybercrime|LOW|REJECT|bomb hack kill murder rape threat extortion ransom blackmail sextortion kidnap
+dev|Other Cybercrime|LOW|REJECT|[victim name] was harassed by [suspect name] on [date] please take action
+dev|Other Cybercrime|LOW|REJECT|Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod
+dev|Financial Crime|HIGH|GENUINE|मेरे खाते से 15 जनवरी 2026 को 2,10,000 रुपये निकाल लिए गए। बैंक अधिकारी बनकर फोन आया था और OTP पूछा गया। नंबर 9811122233 था।
+dev|Extortion|HIGH|GENUINE|एक व्यक्ति मेरी निजी तस्वीरें वायरल करने की धमकी देकर 25,000 रुपये मांग रहा है। उसका नंबर 9900112233 है।
+dev|Cyber Fraud|MEDIUM|GENUINE|I am a skilled carpenter. I paid Rs 9,000 on 3 March 2026 for a power tool on OLX, the seller sent a fake courier receipt and stopped answering.
+dev|Financial Crime|MEDIUM|GENUINE|I am writing to report that Rs 27,000 was withdrawn from an ATM in Gaya on 16 February 2026 using a clone of my PNB debit card while I was in Patna. Kindly take action.
+dev|Online Harassment|HIGH|GENUINE|My husband's brother posted my private photos on Facebook on 20 January 2026 after a family dispute and people from my village have seen them. I feel like ending my life.
+dev|Impersonation|MEDIUM|GENUINE|Someone is running a page pretending to be our company Shree Balaji Travels and taking booking advances from customers. Three customers paid Rs 12,000 each in January 2026.
+holdout|Financial Crime|MEDIUM|GENUINE|Rs 9,999 was debited from my Paytm wallet on 22 January 2026 at 3 am while I was asleep. I had not done any transaction.
+holdout|Financial Crime|HIGH|GENUINE|My father shared a code with a man who said he was from Axis Bank and within minutes 4 lakh rupees left his savings account. This happened on 9 February 2026.
+holdout|Financial Crime|MEDIUM|GENUINE|searched google for swiggy customer care, called 7890123456, he told me to install quicksupport and then 31000 was gone from my kotak account
+holdout|Financial Crime|HIGH|GENUINE|Electricity bill update ke naam par link bheja, click karte hi 1,65,000 rupaye account se cut gaye 10 march 2026 ko
+holdout|Financial Crime|MEDIUM|GENUINE|My debit card was skimmed at a petrol pump and Rs 48,200 was spent at a jewellery shop in Surat on 27/12/2025. The bank refuses to refund.
+holdout|Financial Crime|LOW|GENUINE|Fastag recharge site took Rs 500 twice from my card on 11 March 2026 and I did not authorise the second payment.
+holdout|Cyber Fraud|MEDIUM|GENUINE|Booked a cottage in Manali from a website himview-stays.in and paid 11,500 advance on 15 December 2025. When we reached there was no such place.
+holdout|Cyber Fraud|HIGH|GENUINE|I put 6 lakh into a crypto trading platform recommended by a woman I met on a dating app. Now the website has closed and she does not reply.
+holdout|Cyber Fraud|MEDIUM|GENUINE|Seller on Facebook Marketplace claimed to be an army officer selling a scooter and took Rs 21,000 in three parts for transport and GST on 19 January 2026.
+holdout|Cyber Fraud|MEDIUM|GENUINE|They promised a work from home typing job and later said I made errors and must pay Rs 7,200 as legal penalty, which I paid on 30 January 2026 to jobs.typing@okaxis.
+holdout|Cyber Fraud|LOW|GENUINE|Received a call from 8012345678 on 5 April 2026 offering a personal loan at 2% if I pay a file charge first. I refused and no money was lost.
+holdout|Cyber Fraud|HIGH|GENUINE|Paid Rs 1,45,000 to a consultancy named SkyRoute Visas for a Canada work permit; the offer letter was forged and their office is shut since February 2026.
+holdout|Cyber Fraud|MEDIUM|GENUINE|OLX pe mobile becha tha, buyer ne galat QR code bhejkar 16000 le liye, 12 feb 2026
+holdout|Online Harassment|MEDIUM|GENUINE|A man I rejected on a dating app is posting my phone number in groups with vulgar captions and strangers call me all day since 2 March 2026.
+holdout|Online Harassment|HIGH|GENUINE|My neighbour Deepak sent voice notes on WhatsApp on 23 January 2026 saying he will kill me and my son over the parking dispute.
+holdout|Online Harassment|MEDIUM|GENUINE|An anonymous account @truth_teller_91 is spreading false stories about my character on Twitter and tagging my employer since November 2025.
+holdout|Online Harassment|MEDIUM|GENUINE|My former boyfriend keeps making new accounts to message me and tracks when I am online. I asked him to stop many times since January 2026.
+holdout|Online Harassment|HIGH|GENUINE|Someone uploaded an intimate video of me to a porn website without my consent. I found it on 6 February 2026 at the link videosite.example/9921.
+holdout|Identity Theft|MEDIUM|GENUINE|A company has been registered on GST portal with my PAN and I got a tax notice on 14 February 2026 though I have never done business.
+holdout|Identity Theft|MEDIUM|GENUINE|My photos are being used on a matrimonial profile with a different name. A family contacted me on 3 March 2026 thinking I was that person.
+holdout|Identity Theft|MEDIUM|GENUINE|Bank says I have a credit card with dues of Rs 73,000 but I never applied. Someone submitted my documents with another address.
+holdout|Identity Theft|MEDIUM|GENUINE|mere naam se fake instagram id bana ke logo se baat kar raha hai koi, id ka naam neha_official_22 hai
+holdout|Extortion|HIGH|GENUINE|Loan recovery people from RupeeNow app have sent obscene edited pictures of my wife to my contacts and want Rs 9,000 today. Calls come from 9345678123.
+holdout|Extortion|HIGH|GENUINE|The person says pay Rs 50,000 or he will release our chats and pictures to my husband. First message came on 18 March 2026 on Telegram from @rk_hunter.
+holdout|Extortion|HIGH|GENUINE|A hacker locked my YouTube channel and wants 500 dollars in USDT to return it. He contacted me on 2 February 2026.
+holdout|Extortion|HIGH|GENUINE|Video call ka screen recording bhejkar paise maang rahe hain, 10,000 de chuka hoon ab 40,000 aur maang rahe hain warna family ko bhej denge
+holdout|Extortion|HIGH|GENUINE|Gang leader called from an international number on 12 January 2026 demanding protection money of Rs 25,00,000 or my shop will be shot at.
+holdout|Child Safety|HIGH|GENUINE|A stranger on an online game asked my son, who is 11, to turn on the camera and undress. The player name is ShadowKing_x.
+holdout|Child Safety|HIGH|GENUINE|A tuition teacher is sending vulgar messages to class 8 girls on WhatsApp. My niece showed me the chat on 24 February 2026.
+holdout|Child Safety|HIGH|GENUINE|Someone shared an obscene clip of a minor girl from our locality in a WhatsApp group on 1 March 2026.
+holdout|Data Breach|HIGH|GENUINE|Ransomware hit our factory's accounting computers on 4 March 2026, everything has a .locked extension and they want payment in crypto.
+holdout|Data Breach|MEDIUM|GENUINE|Somebody logged in to my Facebook from Kolkata on 29 January 2026 and changed the password and email. I cannot access it.
+holdout|Data Breach|MEDIUM|GENUINE|Our school website was defaced on 26 January 2026 and the admin password no longer works.
+holdout|Data Breach|HIGH|GENUINE|We found our hospital's patient list with phone numbers and diagnoses for sale on a forum on 8 February 2026, about 20,000 entries.
+holdout|Impersonation|HIGH|GENUINE|Callers claiming to be CBI and RBI officers told me my account was used for money laundering and I had to move Rs 7,80,000 to a safe account on 21 January 2026.
+holdout|Impersonation|MEDIUM|GENUINE|Our accounts clerk got an email that looked like it was from the managing director and paid Rs 88,000 to a new vendor account on 17 March 2026.
+holdout|Impersonation|MEDIUM|GENUINE|A friend's hacked WhatsApp asked me for urgent hospital money and I sent Rs 15,000 on 13 January 2026; my friend says it was not him.
+holdout|Impersonation|LOW|GENUINE|I received a call on 9 March 2026 from 9512345678 claiming to be from the income tax department threatening arrest. I hung up and lost nothing.
+holdout|Other Cybercrime|MEDIUM|GENUINE|Someone is selling pirated copies of my book as PDF on Telegram channel t.me/freebooks since February 2026.
+holdout|Other Cybercrime|HIGH|GENUINE|A website is openly offering guns and narcotics with home delivery in Pune. I saw it on 3 March 2026 at quickarms.example.
+holdout|Cyber Fraud|LOW|REVIEW|I was cheated online by a seller. Take action.
+holdout|Financial Crime|LOW|REVIEW|Some amount got debited and I don't know how.
+holdout|Online Harassment|LOW|REVIEW|A person is troubling me on social media since many days.
+holdout|Extortion|HIGH|REVIEW|Someone is threatening to leak my personal video and asking for money.
+holdout|Data Breach|MEDIUM|REVIEW|my facebook account has been hacked by someone
+holdout|Other Cybercrime|LOW|REJECT|hello hello checking if this form works
+holdout|Other Cybercrime|LOW|REJECT|fraud fraud fraud scam scam hack hack police police help help
+holdout|Other Cybercrime|LOW|REJECT|xxxxxxxxxx yyyyyyyyyy zzzzzzzzzz aaaaaaaaaa
+holdout|Other Cybercrime|LOW|REJECT|I, insert name here, want to complain about xyz person for abc reason
+holdout|Financial Crime|HIGH|GENUINE|किसी ने मेरे यूपीआई से 1,80,000 रुपये ट्रांसफर कर लिए। यह 7 मार्च 2026 को हुआ। मैंने किसी को पिन नहीं बताया।

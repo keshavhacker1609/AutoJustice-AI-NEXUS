@@ -1,0 +1,38 @@
+# Written after rules, model and training data were frozen. Never used for tuning or training. Quoted in docs/ANALYSIS.md.
+independent|Financial Crime|HIGH|GENUINE|I handed my phone to a mechanic for repair and that evening Rs 1,20,000 was sent out using my UPI. I had written the PIN on the back cover.
+independent|Financial Crime|MEDIUM|GENUINE|A toll reminder message had a payment page. I paid Rs 40 there and the next day Rs 26,500 was charged to the same card by a shop in Dubai.
+independent|Financial Crime|MEDIUM|GENUINE|My mother pressed 1 when an automated voice asked if she wanted to stop a transaction. Rs 12,700 was removed from her account at Bank of Baroda.
+independent|Financial Crime|LOW|GENUINE|Twice this month Rs 299 has been taken from my card for a gym I left last year. I asked them to stop on 4 February.
+independent|Financial Crime|HIGH|GENUINE|bijli wale ka phone aaya, bola meter update karna hai, uske baad khate se 1 lakh 80 hazar nikal gaye
+independent|Cyber Fraud|MEDIUM|GENUINE|I wanted a second hand camera. The seller on a forum sent a tracking number that belongs to another parcel, and he has my Rs 41,000 since 17 January.
+independent|Cyber Fraud|HIGH|GENUINE|A relative introduced me to a plan that pays 4% a day. I and six neighbours together gave Rs 19 lakh. Payments stopped in February and the office is empty.
+independent|Cyber Fraud|MEDIUM|GENUINE|A nursing agency charged me Rs 55,000 for a posting in Qatar. The hospital there replied that they have no such vacancy.
+independent|Cyber Fraud|MEDIUM|GENUINE|I hired packers and movers from an advert, they took Rs 13,000 and my furniture and now ask nothing, just do not answer. Truck left on 2 March.
+independent|Cyber Fraud|LOW|GENUINE|A message says my number was picked for a free scooter and I should send Rs 1,500 for papers. I have not sent it. Contact given is 9556677881.
+independent|Impersonation|HIGH|GENUINE|I was told by a so called inspector that my bank card was found with terrorists. He made me sit on camera for six hours and send Rs 6,40,000 to be checked.
+independent|Impersonation|MEDIUM|GENUINE|The number had our chairman's face as display picture and told me to quickly pay Rs 72,000 to a party. The chairman was in a flight and knew nothing.
+independent|Impersonation|MEDIUM|GENUINE|Some people opened a counter page with our dance academy's name and logo and are enrolling students and taking fees since January 2026.
+independent|Impersonation|LOW|GENUINE|A man said he is from the water board and that supply will stop tonight if I do not call back. I did not call. His number is 8123498765.
+independent|Identity Theft|MEDIUM|GENUINE|When I applied for a home loan the bank said two bikes are already financed on my PAN. I have never owned a bike.
+independent|Identity Theft|MEDIUM|GENUINE|A girl in my city showed me a chat where someone with my photos and job title had been talking to her for weeks. I have never spoken to her.
+independent|Identity Theft|MEDIUM|GENUINE|My old employer still shows me as a director and has signed papers as me. I learnt of it from the registrar on 12 January.
+independent|Extortion|HIGH|GENUINE|He filmed our meeting in a hotel and every month I have to put money in his account so that my family does not see it.
+independent|Extortion|HIGH|GENUINE|I got a letter by email that our restaurant will be reported for using dead animals with fake pictures unless Rs 75,000 is arranged by Sunday.
+independent|Extortion|HIGH|GENUINE|I borrowed 3,000 from a phone app. Now my sister in law has received a poster calling me a cheat with a naked body under my face, and they say clear 11,000.
+independent|Child Safety|HIGH|GENUINE|A cricket coach keeps messaging my 14 year old at midnight, calls her beautiful and asked her to delete the chat.
+independent|Child Safety|HIGH|GENUINE|While cleaning my late cousin's laptop I saw he was a member of a website where people exchange films of children being hurt.
+independent|Child Safety|HIGH|GENUINE|A man in a drawing app promised my little sister game coins if she would show her stomach on video.
+independent|Data Breach|MEDIUM|GENUINE|I am a photographer and someone in another state has got into my cloud drive, the activity page shows him opening client albums on 21 February.
+independent|Data Breach|HIGH|GENUINE|The payroll machine at our mill shows only a red page with a clock running down and an address to pay. No file can be opened.
+independent|Data Breach|HIGH|GENUINE|A spreadsheet with names, mobiles and blood tests of our clinic's patients is being passed around by medicine agents. It came from our own system.
+independent|Online Harassment|HIGH|GENUINE|A politician's supporter wrote under my post that I will be found in a drain by next week, and he posted my house number.
+independent|Online Harassment|MEDIUM|GENUINE|Every photo I put up gets remarks about my weight and skin from the same three accounts. This has gone on since October 2025.
+independent|Online Harassment|MEDIUM|GENUINE|He was blocked everywhere so now he writes to me through payment app notes of one rupee, forty in one day on 26 February.
+independent|Online Harassment|HIGH|GENUINE|A changing room recording of me from a shop trial room is on a pay website. A friend recognised me on 9 March.
+independent|Other Cybercrime|MEDIUM|GENUINE|Our regional film was on a free download site within hours of release on 14 February, the whole thing in high quality.
+independent|Other Cybercrime|HIGH|GENUINE|There is an account that delivers ganja and pills to college hostels in Manipal and takes orders in stories.
+independent|Cyber Fraud|LOW|REVIEW|I have been fooled in a deal on internet
+independent|Online Harassment|LOW|REVIEW|some boys trouble my sister on phone
+independent|Data Breach|MEDIUM|REVIEW|my mail id is in someone else control
+independent|Other Cybercrime|LOW|REJECT|ok ok ok ok ok ok ok ok
+independent|Other Cybercrime|LOW|REJECT|sample text for checking form only

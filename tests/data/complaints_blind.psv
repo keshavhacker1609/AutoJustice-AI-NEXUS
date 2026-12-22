@@ -1,0 +1,41 @@
+# Written after the rules were frozen; scored once before any change. See docs/ANALYSIS.md.
+blind|Financial Crime|HIGH|GENUINE|My mother is 68. On 3 March somebody rang her about a pension update and by evening her fixed deposit of 9 lakh had been broken and moved to an unknown beneficiary.
+blind|Financial Crime|MEDIUM|GENUINE|I noticed two ATM withdrawals of Rs 10,000 each on 12 February from Ranchi. I live in Kochi and the card was in my purse.
+blind|Financial Crime|MEDIUM|GENUINE|Received a text that my reward points of 5899 are expiring. Filled card number on the page rewardz-redeem.top and Rs 39,900 went to some gaming site.
+blind|Financial Crime|LOW|GENUINE|Rs 149 is being charged to my card every month by an app called StreamPlus that I uninstalled in October.
+blind|Financial Crime|HIGH|GENUINE|bank wala bol ke phone kiya, app download karaya, thodi der me 3 lakh 20 hazar saaf ho gaye. 4 march ki baat hai
+blind|Cyber Fraud|MEDIUM|GENUINE|We hired a caterer found on Instagram for my sister's wedding, gave Rs 35,000 token on 10 January and he never turned up. Phone 9445566778 is off.
+blind|Cyber Fraud|HIGH|GENUINE|A broker persuaded me to buy shares of a company before listing. I gave him Rs 12 lakh through three cheques. The shares do not exist.
+blind|Cyber Fraud|MEDIUM|GENUINE|Bought concert passes from a reseller on Twitter for Rs 18,000 and the gate staff said they were duplicates. His handle is @passwala_in.
+blind|Cyber Fraud|MEDIUM|GENUINE|A man said he could get my son into an engineering college under management quota and took Rs 75,000 in cash and GPay. The college has never heard of him.
+blind|Cyber Fraud|LOW|GENUINE|An SMS says I am selected for a job at the airport and must deposit Rs 2,000 for uniform. I have not deposited anything. Sender 7012349876.
+blind|Cyber Fraud|HIGH|GENUINE|A pandit on YouTube promised to remove black magic and kept asking for more puja money. I have paid him 1.6 lakh since August.
+blind|Impersonation|HIGH|GENUINE|Two men on a video call showed a court order and told me to stay in my room until I cleared my name. I sent them Rs 22 lakh over three days in January.
+blind|Impersonation|MEDIUM|GENUINE|Our supplier's bank details were changed in an email that turned out not to be from them and we paid Rs 95,000 to the wrong party on 6 March.
+blind|Impersonation|MEDIUM|GENUINE|A person using the DP of our college principal messaged several teachers for Amazon vouchers. Two teachers bought vouchers of Rs 5,000 each.
+blind|Impersonation|LOW|GENUINE|A recorded call said my number will be disconnected in two hours by the telecom department, press 9. I cut the call. Number was 8045671234.
+blind|Identity Theft|MEDIUM|GENUINE|CIBIL shows a personal loan of Rs 1,10,000 from a finance company I have never dealt with. They have a copy of my PAN with a different photo.
+blind|Identity Theft|MEDIUM|GENUINE|A stranger is chatting with men on a dating app pretending to be me. She uses pictures lifted from my Instagram.
+blind|Identity Theft|MEDIUM|GENUINE|My voter ID was used to activate a mobile number which is now linked to a fraud case in Nagpur, police called me on 2 February.
+blind|Extortion|HIGH|GENUINE|After a video chat with a stranger I got clips of myself with a message to transfer Rs 25,000 before midnight. He has listed the names of my relatives.
+blind|Extortion|HIGH|GENUINE|My ex wants me to come back or give him one lakh, otherwise he says our pictures will reach my in-laws.
+blind|Extortion|HIGH|GENUINE|The lending app QuickRupee has called me 60 times today and told my colleagues that I am a thief. They want double the amount I borrowed.
+blind|Extortion|HIGH|GENUINE|Someone emailed our hotel that he will post hundreds of one star reviews unless we send Rs 20,000 in crypto by Friday.
+blind|Child Safety|HIGH|GENUINE|My daughter is in class 6. A man she met on Roblox has persuaded her to send him selfies in her swimsuit and now wants more.
+blind|Child Safety|HIGH|GENUINE|I came across a folder on a file sharing site with abuse videos of very young kids. The address is filebox.example/a81.
+blind|Child Safety|HIGH|GENUINE|An unknown man sends gifts to my 12 year old through a gaming app and tells him not to inform his parents.
+blind|Data Breach|MEDIUM|GENUINE|Since 5 March I am locked out of my Instagram business page with 40,000 followers. The login email now shows a Russian address.
+blind|Data Breach|HIGH|GENUINE|None of the computers in our co-operative bank branch open since Monday. The screen shows a skull and a wallet address with a countdown.
+blind|Data Breach|HIGH|GENUINE|A sales executive who resigned in December took a pen drive with details of all our policy holders, about 14,000 people, and joined a rival.
+blind|Data Breach|MEDIUM|GENUINE|My Gmail shows logins from Vietnam and all my sent mails were deleted on 1 March.
+blind|Online Harassment|HIGH|GENUINE|A boy from my old school messages every day that he will come to my hostel and cut my face. His number is 9870011223.
+blind|Online Harassment|MEDIUM|GENUINE|Members of a housing society WhatsApp group call me characterless and share jokes about my divorce. This began on 14 January.
+blind|Online Harassment|MEDIUM|GENUINE|I get 30 to 40 missed calls daily from a man I met once at a wedding. He also waits outside my office. His name is Ramesh.
+blind|Online Harassment|HIGH|GENUINE|My roommate secretly filmed me bathing and the clip is on a Telegram group since 9 February.
+blind|Other Cybercrime|MEDIUM|GENUINE|A channel on YouTube reuploads all my cooking videos with my logo cropped out. It has been doing this since November 2025.
+blind|Cyber Fraud|LOW|REVIEW|Got cheated in online shopping.
+blind|Online Harassment|LOW|REVIEW|a guy is sending me bad messages
+blind|Data Breach|MEDIUM|REVIEW|whatsapp hacked what to do
+blind|Other Cybercrime|LOW|REVIEW|Please contact me regarding a cyber matter, it is urgent.
+blind|Other Cybercrime|LOW|REJECT|qwertyuiop asdfghjkl zxcvbnm qwerty asdfgh
+blind|Other Cybercrime|LOW|REJECT|this is a test complaint please ignore
