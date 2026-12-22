@@ -1,21 +1,28 @@
-"""
-AutoJustice AI NEXUS - Dashboard Router
-Aggregated analytics, audit log, and system health for the police command dashboard.
-"""
+"""Dashboard statistics, audit log and explanations for officers."""
 from datetime import datetime, timedelta
 from typing import List, Dict, Any
-from collections import defaultdict
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 
 from database import get_db
 from models.db_models import Report, AuditLog, OfficerUser
-from models.schemas import DashboardStats, RiskDistribution, ReportListItem
+from config import settings
+from models.schemas import DashboardStats, RiskDistribution, _utc_iso
 from routers.auth import require_officer
+from routers.reports import list_item
+from services.ocr_service import OCRService
 
 router = APIRouter()
+
+IST = timedelta(hours=5, minutes=30)
+FINISHED = ("CLOSED", "ARCHIVED")
+
+
+def _today_start_utc() -> datetime:
+    """Midnight in India, as naive UTC to match stored timestamps."""
+    return (datetime.utcnow() + IST).replace(hour=0, minute=0, second=0, microsecond=0) - IST
 
 
 @router.get("/stats", response_model=DashboardStats)
@@ -25,20 +32,20 @@ def get_dashboard_stats(db: Session = Depends(get_db), officer: OfficerUser = De
     Called every 30 seconds for live refresh.
     """
     now = datetime.utcnow()
-    today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    today_start = _today_start_utc()
 
     # ── Core counts ───────────────────────────────────────────────────
     total = db.query(func.count(Report.id)).scalar() or 0
     pending = db.query(func.count(Report.id)).filter(Report.status == "PENDING").scalar() or 0
     processing = db.query(func.count(Report.id)).filter(Report.status == "PROCESSING").scalar() or 0
-    firs_gen = db.query(func.count(Report.id)).filter(Report.status == "COMPLAINT_REGISTERED").scalar() or 0
-    fake_flagged = db.query(func.count(Report.id)).filter(Report.is_flagged_fake == True).scalar() or 0
+    firs_gen = db.query(func.count(Report.id)).filter(Report.fir_path.isnot(None)).scalar() or 0
+    fake_flagged = db.query(func.count(Report.id)).filter(Report.fake_recommendation.in_(("REVIEW", "REJECT")), Report.officer_finding.is_(None), Report.status.notin_(FINISHED)).scalar() or 0
     under_inv = db.query(func.count(Report.id)).filter(Report.status == "UNDER_INVESTIGATION").scalar() or 0
 
     # ── Risk distribution ─────────────────────────────────────────────
-    high_count = db.query(func.count(Report.id)).filter(Report.risk_level == "HIGH").scalar() or 0
-    medium_count = db.query(func.count(Report.id)).filter(Report.risk_level == "MEDIUM").scalar() or 0
-    low_count = db.query(func.count(Report.id)).filter(Report.risk_level == "LOW").scalar() or 0
+    high_count = db.query(func.count(Report.id)).filter(Report.risk_level == "HIGH", Report.status.notin_(FINISHED)).scalar() or 0
+    medium_count = db.query(func.count(Report.id)).filter(Report.risk_level == "MEDIUM", Report.status.notin_(FINISHED)).scalar() or 0
+    low_count = db.query(func.count(Report.id)).filter(Report.risk_level == "LOW", Report.status.notin_(FINISHED)).scalar() or 0
 
     # ── Today's HIGH risk ─────────────────────────────────────────────
     high_today = db.query(func.count(Report.id)).filter(
@@ -62,15 +69,15 @@ def get_dashboard_stats(db: Session = Depends(get_db), officer: OfficerUser = De
     # ── Daily submissions (last 14 days) ──────────────────────────────
     daily_data: Dict[str, Dict[str, int]] = {}
     for i in range(13, -1, -1):
-        day = (now - timedelta(days=i)).strftime("%Y-%m-%d")
+        day = (now + IST - timedelta(days=i)).strftime("%Y-%m-%d")
         daily_data[day] = {"date": day, "total": 0, "high": 0, "medium": 0, "low": 0}
 
-    recent_all = db.query(Report).filter(
-        Report.created_at >= now - timedelta(days=14)
+    recent_all = db.query(Report.created_at, Report.risk_level).filter(
+        Report.created_at >= today_start - timedelta(days=13)
     ).all()
 
     for r in recent_all:
-        day_key = r.created_at.strftime("%Y-%m-%d")
+        day_key = (r.created_at + IST).strftime("%Y-%m-%d")
         if day_key in daily_data:
             daily_data[day_key]["total"] += 1
             if r.risk_level == "HIGH":
@@ -93,28 +100,9 @@ def get_dashboard_stats(db: Session = Depends(get_db), officer: OfficerUser = De
     avg_tamper = round(float(avg_tamper_row or 0), 3)
 
     # ── Recent reports ────────────────────────────────────────────────
-    recent_reports_raw = db.query(Report).order_by(Report.created_at.desc()).limit(10).all()
-
-    recent_reports = [
-        ReportListItem(
-            id=r.id,
-            case_number=r.case_number,
-            created_at=r.created_at,
-            status=r.status,
-            complainant_name=r.complainant_name,
-            risk_level=r.risk_level,
-            risk_score=r.risk_score,
-            crime_category=r.crime_category,
-            is_flagged_fake=r.is_flagged_fake,
-            fake_recommendation=r.fake_recommendation,
-            authenticity_score=r.authenticity_score,
-            forensics_tamper_score=r.forensics_tamper_score,
-            reporter_trust_score=r.reporter_trust_score,
-            assigned_officer=r.assigned_officer,
-            evidence_count=len(r.evidence_files),
-        )
-        for r in recent_reports_raw
-    ]
+    urgent = db.query(Report).filter(Report.status.notin_(FINISHED + ("UNDER_INVESTIGATION",))).order_by(
+        Report.is_priority.is_(True).desc(), (Report.risk_level == "HIGH").desc(), Report.created_at.desc()).limit(10).all()
+    recent_reports = [list_item(r) for r in urgent]
 
     return DashboardStats(
         total_reports=total,
@@ -153,7 +141,7 @@ def get_audit_log(
         {
             "id": l.id,
             "report_id": l.report_id,
-            "timestamp": l.timestamp.isoformat(),
+            "timestamp": _utc_iso(l.timestamp),
             "action": l.action,
             "actor": l.actor,
             "actor_id": l.actor_id,
@@ -194,6 +182,9 @@ def system_health(db: Session = Depends(get_db), officer: OfficerUser = Depends(
 
     return {
         "status": "operational",
+        "station": settings.station_name,
+        "assistant_enabled": bool(settings.gemini_enabled and settings.gemini_api_key),
+        "text_recognition": OCRService.available(),
         "submissions_last_hour": recent_submissions,
         "high_risk_last_24h": recent_high_risk,
         "pending_fir_generation": pending_firs,
@@ -210,12 +201,12 @@ def forensics_summary(db: Session = Depends(get_db), officer: OfficerUser = Depe
     ).scalar() or 0
 
     tampered = db.query(func.count(Report.id)).filter(
-        Report.forensics_tamper_score >= 0.55
+        Report.forensics_tamper_score >= 0.70
     ).scalar() or 0
 
     suspicious = db.query(func.count(Report.id)).filter(
         Report.forensics_tamper_score >= 0.30,
-        Report.forensics_tamper_score < 0.55,
+        Report.forensics_tamper_score < 0.70,
     ).scalar() or 0
 
     avg_score_row = db.query(func.avg(Report.forensics_tamper_score)).filter(
@@ -232,139 +223,37 @@ def forensics_summary(db: Session = Depends(get_db), officer: OfficerUser = Depe
 
 
 @router.get("/explain/{report_id}")
-def explain_ai_decision(report_id: str, db: Session = Depends(get_db), officer: OfficerUser = Depends(require_officer)):
-    """
-    AI Explainability endpoint — returns a human-readable breakdown of why
-    the AI assigned a particular risk level and authenticity score.
-    Used by the dashboard 'Why did AI decide this?' panel.
-    """
-    report = db.query(Report).filter(Report.id == report_id).first()
+def explain_assessment(report_id: str, db: Session = Depends(get_db), officer: OfficerUser = Depends(require_officer)):
+    """The recorded reasons behind a case's category, priority and detail assessment."""
+    report = db.get(Report, report_id)
     if not report:
-        from fastapi import HTTPException
-        raise HTTPException(404, "Report not found")
-
-    risk = report.risk_level or "UNKNOWN"
-    auth = report.authenticity_score or 0.5
+        raise HTTPException(404, "Case not found.")
     entities = report.entities or {}
-    fake_flags = report.fake_flags or []
-    bns = report.bns_sections or []
-
-    # ── Risk level reasoning ───────────────────────────────────────────────
-    risk_reasons = []
-    if risk == "HIGH":
-        risk_reasons = [
-            "✓ Specific financial loss amount identified" if entities.get("financial_amount") else "✗ No financial amount — lower confidence",
-            "✓ Named suspect or suspect profile identified" if entities.get("suspect") else "✗ Suspect not identified",
-            "✓ Specific platform identified (traceable)" if entities.get("platform") else "✗ No platform identified",
-            "✓ Contact numbers or URLs extracted for investigation" if (entities.get("contact_numbers") or entities.get("urls_links")) else "✗ No contact trace available",
-            f"✓ High risk score: {report.risk_score:.0%}" if report.risk_score and report.risk_score >= 0.70 else "—",
-        ]
-    elif risk == "MEDIUM":
-        risk_reasons = [
-            "⚠ Some specific details present but incomplete narrative",
-            "⚠ Financial loss possible but unconfirmed",
-            "⚠ Incident is credible but lacks full evidentiary chain",
-            f"⚠ Risk score: {report.risk_score:.0%} — above threshold but not definitive" if report.risk_score else "—",
-        ]
-    else:
-        risk_reasons = [
-            "✗ No confirmed financial loss",
-            "✗ Vague or generic description",
-            "✗ No specific suspect or platform identified",
-            f"✗ Low risk score: {report.risk_score:.0%}" if report.risk_score else "—",
-        ]
-
-    # ── Authenticity reasoning ─────────────────────────────────────────────
-    auth_reasons = []
-    rec = report.fake_recommendation or "REVIEW"
-    if rec == "GENUINE":
-        auth_reasons = [
-            "✓ Narrative is coherent and internally consistent",
-            "✓ Specific verifiable details (amounts, numbers, dates) present",
-            "✓ No keyword stuffing or template patterns detected",
-            "✓ Evidence aligns with description",
-            f"✓ High authenticity score: {auth:.0%}",
-        ]
-    elif rec == "REVIEW":
-        auth_reasons = [
-            "⚠ Some details could be more specific",
-            "⚠ AI cannot fully verify all claims without evidence",
-            f"⚠ Authenticity score: {auth:.0%} — requires officer review",
-        ]
-    else:
-        auth_reasons = fake_flags[:5] if fake_flags else [
-            "✗ Report did not pass AI authenticity checks",
-            "✗ Possible keyword manipulation or template usage",
-        ]
-
-    # ── Entity extraction confidence ───────────────────────────────────────
-    entity_confidence = {
-        "victim_identified":   bool(entities.get("victim")),
-        "suspect_identified":  bool(entities.get("suspect")),
-        "financial_traced":    bool(entities.get("financial_amount") and entities.get("financial_vector")),
-        "platform_identified": bool(entities.get("platform")),
-        "contact_available":   bool(entities.get("contact_numbers") or entities.get("urls_links")),
-        "location_known":      bool(entities.get("location")),
+    analysis = entities.get("analysis") or {}
+    leads = {
+        "Suspect named": bool(entities.get("suspect")),
+        "Phone number": bool(entities.get("contact_numbers")),
+        "UPI ID or transaction reference": bool(entities.get("upi_ids") or entities.get("transaction_ids")),
+        "Link, email or username": bool(entities.get("urls_links") or entities.get("emails")),
+        "Amount": bool(entities.get("financial_amount")),
+        "Evidence files": bool(report.evidence_files),
     }
-    investigability_score = sum(entity_confidence.values()) / len(entity_confidence)
-
     return {
-        "report_id": report_id,
-        "case_number": report.case_number,
-        "risk_level": risk,
-        "risk_score": report.risk_score,
-        "authenticity_score": auth,
-        "fake_recommendation": rec,
-        "crime_category": report.crime_category,
-        "crime_subcategory": report.crime_subcategory,
-
-        "risk_reasoning": {
-            "headline": f"Classified as {risk} risk because: {report.crime_subcategory or report.crime_category}",
-            "factors": [r for r in risk_reasons if r != "—"],
-        },
-
-        "authenticity_reasoning": {
-            "headline": f"Report authenticity: {rec} ({auth:.0%} confidence)",
-            "factors": auth_reasons,
-            "flags_detected": len(fake_flags),
-            "all_flags": fake_flags,
-        },
-
-        "investigability": {
-            "score": round(investigability_score, 2),
-            "label": "High" if investigability_score >= 0.7 else "Medium" if investigability_score >= 0.4 else "Low",
-            "entity_checks": entity_confidence,
-            "note": "Higher investigability = more leads available for officers",
-        },
-
-        "legal_mapping": {
-            "sections_applied": bns,
-            "section_count": len(bns),
-            "note": "AI-mapped based on crime category. Officer must verify applicability.",
-        },
-
-        "ai_confidence_note": (
-            "This analysis was performed by Google Gemini (semantic AI) + rule-based validation. "
-            "AI decisions are advisory and must be reviewed by a trained officer before legal action."
-        ),
+        "case_number": report.case_number, "category": report.crime_category, "subcategory": report.crime_subcategory,
+        "category_reasons": analysis.get("category_reasons") or [], "category_confidence": analysis.get("category_confidence"),
+        "risk_level": report.risk_level, "risk_reasons": analysis.get("risk_reasons") or [],
+        "detail_assessment": report.fake_recommendation, "detail_reasons": analysis.get("quality_reasons") or [],
+        "missing_details": analysis.get("missing_details") or [], "points_to_check": report.fake_flags or [],
+        "leads": leads, "engine": analysis.get("engine", "local"),
     }
 
 
 @router.get("/live-stats")
 def live_stats(db: Session = Depends(get_db)):
-    """
-    Lightweight endpoint for the citizen portal live counter.
-    Shows aggregate public stats without PII.
-    """
-    total = db.query(func.count(Report.id)).scalar() or 0
-    firs  = db.query(func.count(Report.id)).filter(Report.status == "COMPLAINT_REGISTERED").scalar() or 0
-    today_start = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
-    today = db.query(func.count(Report.id)).filter(Report.created_at >= today_start).scalar() or 0
+    """Public totals for the citizen page."""
     return {
-        "total_reports_processed": total,
-        "firs_auto_generated": firs,
-        "reports_today": today,
-        "fake_blocked": db.query(func.count(Report.id)).filter(Report.is_flagged_fake == True).scalar() or 0,
+        "total_reports": db.query(func.count(Report.id)).scalar() or 0,
+        "reports_today": db.query(func.count(Report.id)).filter(Report.created_at >= _today_start_utc()).scalar() or 0,
     }
 
 
@@ -372,7 +261,6 @@ def live_stats(db: Session = Depends(get_db)):
 def reporter_trust_summary(db: Session = Depends(get_db), officer: OfficerUser = Depends(require_officer)):
     """Summary of reporter trust distribution."""
     from models.db_models import ReporterProfile
-    from sqlalchemy import case
 
     total = db.query(func.count(ReporterProfile.id)).scalar() or 0
     blocked = db.query(func.count(ReporterProfile.id)).filter(

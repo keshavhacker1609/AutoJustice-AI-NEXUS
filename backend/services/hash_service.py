@@ -1,18 +1,16 @@
 """
-AutoJustice AI NEXUS - SHA-256 Hash Service
-Section 65B Indian Evidence Act compliance: every file and FIR is hashed on creation.
-Hashes are immutable — stored once, verified on every access.
+SHA-256 hashing of evidence files, reports and complaint text.
+A hash value is required in the certificate under Section 63 of the Bharatiya Sakshya Adhiniyam 2023.
 """
 import hashlib
 import json
 from pathlib import Path
-from datetime import datetime
 
 
 class HashService:
     """
     Cryptographic integrity layer for all evidence and generated documents.
-    Uses SHA-256 as required for Section 65B compliance.
+    Hashes are recorded on receipt and can be checked at any time.
     """
 
     @staticmethod
@@ -52,24 +50,3 @@ class HashService:
         """Verify a file's current hash matches its recorded hash. Detects tampering."""
         current_hash = HashService.hash_file(file_path)
         return current_hash == expected_hash
-
-    @staticmethod
-    def generate_certificate(case_number: str, content_hash: str, fir_hash: str) -> dict:
-        """
-        Generate a Section 65B certificate payload.
-        This would be signed with a digital certificate in production.
-        """
-        return {
-            "certificate_type": "Section 65B - Indian Evidence Act",
-            "case_number": case_number,
-            "content_hash_sha256": content_hash,
-            "fir_hash_sha256": fir_hash,
-            "certified_at": datetime.utcnow().isoformat() + "Z",
-            "algorithm": "SHA-256",
-            "statement": (
-                "I certify that this electronic record was produced by an automated system "
-                "and the hash values recorded herein represent the exact state of the digital "
-                "evidence at the time of submission, in compliance with Section 65B of the "
-                "Indian Evidence Act, 1872."
-            ),
-        }

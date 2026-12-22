@@ -1,5 +1,5 @@
 """
-AutoJustice AI NEXUS - SQLAlchemy ORM Models
+AutoJustice Nexus - SQLAlchemy ORM Models
 Chain-of-custody compliant schema with SHA-256 integrity fields.
 """
 import uuid
@@ -31,7 +31,7 @@ class Report(Base):
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
-    # ─── Complainant PII (DPDP Act compliant - stored encrypted in prod) ──
+    # ─── Complainant PII (restrict access; encrypt the database volume in production) ──
     complainant_name = Column(String(255), nullable=False)
     complainant_phone = Column(String(20), nullable=True, index=True)
     complainant_email = Column(String(255), nullable=True, index=True)
@@ -80,6 +80,8 @@ class Report(Base):
 
     # ─── FIR Status ───────────────────────────────────────────────────
     status = Column(String(30), default="PENDING", index=True)
+    is_priority = Column(Boolean, default=False, nullable=True)
+    officer_finding = Column(String(10), nullable=True)       # GENUINE | FALSE, set only by an officer
     fir_path = Column(String(500), nullable=True)
     fir_generated_at = Column(DateTime, nullable=True)
     assigned_officer = Column(String(255), nullable=True, index=True)
@@ -123,7 +125,7 @@ class Report(Base):
 class EvidenceFile(Base):
     """
     Individual evidence file record. SHA-256 hashed on upload for tamper detection.
-    Complies with Section 65B Indian Evidence Act.
+    The hash supports a certificate under Section 63, Bharatiya Sakshya Adhiniyam 2023.
     """
     __tablename__ = "evidence_files"
 
@@ -137,7 +139,7 @@ class EvidenceFile(Base):
     file_size_bytes = Column(Integer, nullable=True)
     mime_type = Column(String(100), nullable=True)
 
-    # ─── Section 65B Compliance Fields ───────────────────────────────
+    # ─── Integrity Fields ───────────────────────────────
     sha256_hash = Column(String(64), nullable=False)
     ocr_text = Column(Text, nullable=True)
     ocr_confidence = Column(Float, nullable=True)

@@ -67,7 +67,7 @@ node_modules/
 dist/
 
 # Docker volumes
-data/
+/data/
 
 # Demo artefacts (regenerable via `python demo/run_demo.py`)
 demo/output/

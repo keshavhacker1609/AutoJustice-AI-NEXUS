@@ -1,411 +1,180 @@
 """
-AutoJustice AI NEXUS - OCR Service
-Extracts text from evidence files (images, PDFs, screenshots).
-Handles Tesseract gracefully with fallback messaging when not installed.
-PDF support upgraded to use pdfplumber for proper text extraction.
+Text extraction from evidence: images, PDFs (digital and scanned) and text files.
+Uses Tesseract; Gemini transcription is tried only if enabled and Tesseract finds nothing.
 """
-import os
-import re
 import logging
+import re
 from pathlib import Path
-from typing import Tuple, Optional
+from typing import List, Optional, Tuple
+
+from PIL import ExifTags, Image, ImageOps, ImageStat
+
+from config import IMAGE_EXTENSIONS, settings
+from services import ai_assist
 
 logger = logging.getLogger(__name__)
 
-# ─── Tesseract Setup ──────────────────────────────────────────────────────────
 try:
     import pytesseract
-    from PIL import Image, ExifTags
-    from config import settings
     if settings.tesseract_path and settings.tesseract_path != "tesseract":
         pytesseract.pytesseract.tesseract_cmd = settings.tesseract_path
-    TESSERACT_AVAILABLE = True
-except Exception:
-    TESSERACT_AVAILABLE = False
-    logger.warning("Tesseract/Pillow not available. OCR will return empty strings.")
-
-# ─── PDF Extraction Setup ─────────────────────────────────────────────────────
-try:
-    import pdfplumber
-    PDFPLUMBER_AVAILABLE = True
 except ImportError:
-    PDFPLUMBER_AVAILABLE = False
-    logger.info("pdfplumber not installed. Will try pypdf2 fallback for PDFs.")
+    pytesseract = None
 
-try:
-    from pypdf import PdfReader
-    PYPDF_AVAILABLE = True
-except ImportError:
-    try:
-        from PyPDF2 import PdfReader
-        PYPDF_AVAILABLE = True
-    except ImportError:
-        PYPDF_AVAILABLE = False
+# A greyscale page of this size takes about 5 MB, while keeping small phone text legible.
+MAX_PIXELS = 5_000_000
+MIN_WIDTH = 1200
+MAX_PDF_PAGES = 15
+MAX_SCANNED_PAGES = 5
+MIN_WORD_CONFIDENCE = 30
+GOOD_ENOUGH = 0.80
 
-# ─── pdf2image for OCR on scanned PDFs ───────────────────────────────────────
-try:
-    from pdf2image import convert_from_path
-    PDF2IMAGE_AVAILABLE = True
-except ImportError:
-    PDF2IMAGE_AVAILABLE = False
+# Tesseract's English model has no rupee sign: it reads "₹45,000" as "%45,000" with
+# very low confidence, though the digits are right. Comma grouping identifies these.
+_AMOUNT = re.compile(r"^([^\w\s]?)(\d{1,3}(?:,\d{2,3})+(?:\.\d{1,2})?)$")
 
-# ─── Gemini Vision fallback for OCR (when Tesseract is unavailable) ──────────
-# Uses google.genai (new SDK, same as used elsewhere in the project)
-try:
-    from google import genai as _genai_vision_sdk
-    from google.genai import types as _genai_vision_types
-    GEMINI_VISION_AVAILABLE = True
-except ImportError:
-    GEMINI_VISION_AVAILABLE = False
+Image.MAX_IMAGE_PIXELS = 80_000_000   # refuse decompression bombs
 
 
 class OCRService:
-    """
-    Extracts and cleans text from uploaded evidence files.
-    Supports: JPG, PNG, BMP, TIFF, GIF images; PDF documents; TXT files.
-    """
-
-    SUPPORTED_IMAGE_TYPES = {".jpg", ".jpeg", ".png", ".bmp", ".tiff", ".gif"}
-    SUPPORTED_TEXT_TYPES = {".txt"}
-
-    def extract_text(self, file_path: str | Path) -> Tuple[str, float]:
-        """
-        Extract text from a file. Returns (text, confidence_score).
-        confidence_score: 0.0 (none) → 1.0 (perfect)
-        """
-        file_path = Path(file_path)
-        suffix = file_path.suffix.lower()
-
-        if suffix in self.SUPPORTED_TEXT_TYPES:
-            return self._extract_from_text_file(file_path)
-        elif suffix in self.SUPPORTED_IMAGE_TYPES:
-            return self._extract_from_image(file_path)
-        elif suffix == ".pdf":
-            return self._extract_from_pdf(file_path)
-        else:
-            return "", 0.0
-
-    # ── Language packs available on this machine (detected once at startup) ──────
-    _AVAILABLE_LANGS: Optional[str] = None   # populated lazily
+    _available: Optional[bool] = None
+    _lang = "eng"
 
     @classmethod
-    def _get_lang(cls) -> str:
-        """
-        Return the best available Tesseract language string.
-        Prefers 'eng+hin' (both English + Hindi); gracefully degrades to 'eng'
-        if the Hindi data-pack is not installed — avoids crashing OCR entirely.
-        """
-        if cls._AVAILABLE_LANGS is not None:
-            return cls._AVAILABLE_LANGS
+    def available(cls) -> bool:
+        """True when the Tesseract binary can actually be run."""
+        if cls._available is None:
+            try:
+                pytesseract.get_tesseract_version()
+                cls._lang = "eng+hin" if "hin" in pytesseract.get_languages(config="") else "eng"
+                cls._available = True
+            except Exception:
+                cls._available = False
+                logger.warning("Tesseract is not available; text will not be read from images")
+        return cls._available
+
+    def extract_text(self, file_path) -> Tuple[str, float]:
+        """Return (text, confidence 0-1). Empty text means nothing could be read."""
+        path = Path(file_path)
+        suffix = path.suffix.lower()
         try:
-            langs = pytesseract.get_languages(config="")
-            cls._AVAILABLE_LANGS = "eng+hin" if "hin" in langs else "eng"
+            if suffix == ".txt":
+                return self._clean(path.read_text(encoding="utf-8", errors="replace")), 1.0
+            if suffix == ".pdf":
+                return self._read_pdf(path)
+            if suffix in IMAGE_EXTENSIONS:
+                text, confidence = "", 0.0
+                if self.available():
+                    with Image.open(path) as image:
+                        text, confidence = self._read_image(image)
+                if not text:
+                    transcript = ai_assist.read_text(path)
+                    if transcript:
+                        return self._clean(transcript), 0.75
+                return text, confidence
         except Exception:
-            cls._AVAILABLE_LANGS = "eng"
-        logger.info(f"OCR language pack selected: {cls._AVAILABLE_LANGS}")
-        return cls._AVAILABLE_LANGS
+            logger.exception("Text extraction failed for %s", path.name)
+        return "", 0.0
 
     @staticmethod
-    def _preprocess_for_ocr(img: "Image.Image") -> "Image.Image":
-        """
-        Pre-process an image to maximise Tesseract accuracy on screenshots.
+    def _prepare(image: Image.Image) -> Image.Image:
+        image = ImageOps.exif_transpose(image)
+        if image.mode in ("RGBA", "LA", "P"):
+            rgba = image.convert("RGBA")
+            background = Image.new("RGBA", rgba.size, "white")
+            image = Image.alpha_composite(background, rgba)
+        grey = image.convert("L")
+        width, height = grey.size
+        scale = 1.0
+        if width < MIN_WIDTH:
+            scale = min(MIN_WIDTH / width, 3.0)
+        if width * height * scale * scale > MAX_PIXELS:
+            scale = (MAX_PIXELS / (width * height)) ** 0.5
+        if abs(scale - 1.0) > 0.05:
+            grey = grey.resize((max(1, int(width * scale)), max(1, int(height * scale))), Image.LANCZOS)
+        if ImageStat.Stat(grey).median[0] < 110:      # dark-mode screenshot
+            grey = ImageOps.invert(grey)
+        return ImageOps.autocontrast(grey, cutoff=1)
 
-        Steps:
-          1. Upscale small images — Tesseract needs ≥300 DPI equivalent to read
-             small UI text. Screenshots are typically 72–96 DPI, so we scale up
-             2× if either dimension is under 1000 px.
-          2. Convert to greyscale.
-          3. Auto-contrast / histogram equalisation to handle coloured backgrounds
-             (e.g. WhatsApp green, banking app blue) that reduce character contrast.
-        """
-        try:
-            from PIL import ImageEnhance, ImageOps
-
-            # ── Cap large images to prevent OOM on Render free tier (512 MB RAM) ──
-            # High-res phone photos (4000×3000) use 50+ MB during PIL processing.
-            # Tesseract reads text fine at ≤1600px — no accuracy loss for typical evidence.
-            MAX_OCR_DIM = 1000  # Render free tier 512 MB — keep PIL memory low
-            w, h = img.size
-            if max(w, h) > MAX_OCR_DIM:
-                img.thumbnail((MAX_OCR_DIM, MAX_OCR_DIM), Image.LANCZOS)
-                w, h = img.size
-
-            # Step 1 — upscale tiny images (cap scale so we don't exceed the limit)
-            if min(w, h) < 600:
-                scale = min(2.0, 900 / max(min(w, h), 1))
-                new_size = (min(int(w * scale), MAX_OCR_DIM), min(int(h * scale), MAX_OCR_DIM))
-                img = img.resize(new_size, Image.LANCZOS)
-
-            # Step 2 — greyscale
-            img = img.convert("L")
-
-            # Step 3 — auto-contrast (stretches histogram to full 0-255 range)
-            img = ImageOps.autocontrast(img, cutoff=2)
-
-            # Step 4 — slight sharpness boost to recover anti-aliased edges
-            img = ImageEnhance.Sharpness(img).enhance(1.5)
-
-        except Exception as e:
-            logger.debug(f"Image pre-processing skipped: {e}")
-            img = img.convert("L")   # minimal fallback
-
-        return img
-
-    def _extract_from_image(self, file_path: Path) -> Tuple[str, float]:
-        """
-        Use Tesseract OCR to extract text from an image file.
-
-        Tries three OCR passes with different page-segmentation modes so that
-        screenshots (mixed layout), single-block documents, and sparse labels
-        are all handled well:
-          • PSM 3  — fully automatic layout detection  (best for screenshots)
-          • PSM 6  — single uniform block of text       (best for plain docs)
-          • PSM 11 — sparse text, no layout assumptions (best for labels/UI)
-        The pass that yields the most words wins.
-        """
-        if not TESSERACT_AVAILABLE:
-            # ── Gemini Vision fallback when Tesseract is not installed ────
-            if GEMINI_VISION_AVAILABLE:
-                return self._extract_via_gemini_vision(file_path)
-            return "[OCR unavailable - Tesseract not installed]", 0.0
-
-        try:
-            img = Image.open(file_path)
-            img = self._preprocess_for_ocr(img)
-            lang = self._get_lang()
-
-            best_words: list = []
-            best_confs: list = []
-
-            for psm in (3, 6, 11):
-                try:
-                    data = pytesseract.image_to_data(
-                        img,
-                        lang=lang,
-                        output_type=pytesseract.Output.DICT,
-                        config=f"--oem 3 --psm {psm}",
-                    )
-                    words, confs = [], []
-                    for i, word in enumerate(data["text"]):
-                        conf = int(data["conf"][i])
-                        if conf > 15 and word.strip():   # 15 is permissive — clean screenshots
-                            words.append(word)           # score very high anyway
-                            confs.append(conf)
-                    if len(words) > len(best_words):
-                        best_words = words
-                        best_confs = confs
-                except Exception as psm_err:
-                    logger.debug(f"PSM {psm} failed for {file_path.name}: {psm_err}")
+    def _read_image(self, image: Image.Image) -> Tuple[str, float]:
+        prepared = self._prepare(image)
+        best_text, best_confidence, best_score = "", 0.0, 0.0
+        for mode in (3, 11, 6):
+            try:
+                data = pytesseract.image_to_data(
+                    prepared, lang=self._lang, output_type=pytesseract.Output.DICT, config=f"--oem 3 --psm {mode}", timeout=40)
+            except RuntimeError:
+                logger.warning("OCR timed out (layout mode %s)", mode)
+                continue
+            lines, confidences, last = [], [], None
+            for i, word in enumerate(data["text"]):
+                confidence = float(data["conf"][i])
+                amount = _AMOUNT.match(word.strip())
+                if not word.strip() or (confidence < MIN_WORD_CONFIDENCE and not amount):
                     continue
+                if amount and amount.group(1) and confidence < 60:
+                    word = "₹" + amount.group(2)
+                key = (data["block_num"][i], data["par_num"][i], data["line_num"][i])
+                if key != last:
+                    lines.append([])
+                    last = key
+                lines[-1].append(word)
+                confidences.append(confidence)
+            if not confidences:
+                continue
+            average = sum(confidences) / len(confidences) / 100
+            score = average * len(confidences)
+            if score > best_score:
+                best_text, best_confidence, best_score = "\n".join(" ".join(line) for line in lines), average, score
+            if average >= GOOD_ENOUGH and len(confidences) >= 8:
+                break
+        return self._clean(best_text), round(best_confidence, 3)
 
-            raw_text = " ".join(best_words)
-            avg_confidence = (
-                sum(best_confs) / len(best_confs) / 100.0 if best_confs else 0.0
-            )
+    def _read_pdf(self, path: Path) -> Tuple[str, float]:
+        import pdfplumber
+        pages: List[str] = []
+        with pdfplumber.open(str(path)) as pdf:
+            for page in pdf.pages[:MAX_PDF_PAGES]:
+                pages.append(page.extract_text() or "")
+        text = self._clean("\n".join(pages))
+        if len(text) > 20:
+            return text, 0.95
+        return self._read_scanned_pdf(path)
 
-            cleaned = self._clean_text(raw_text)
-            if cleaned:
-                logger.info(
-                    f"Tesseract OCR: {len(cleaned)} chars from {file_path.name} "
-                    f"(conf={avg_confidence:.2f}, lang={lang})"
-                )
-            elif GEMINI_VISION_AVAILABLE:
-                # Tesseract found nothing — try Gemini Vision as a second opinion
-                logger.info(f"Tesseract returned empty — trying Gemini Vision for {file_path.name}")
-                return self._extract_via_gemini_vision(file_path)
-            return cleaned, round(avg_confidence, 3)
-
-        except Exception as e:
-            logger.error(f"OCR extraction failed for {file_path}: {e}")
-            if GEMINI_VISION_AVAILABLE:
-                logger.info("Falling back to Gemini Vision after Tesseract error")
-                return self._extract_via_gemini_vision(file_path)
-            return f"[OCR failed: {str(e)}]", 0.0
-
-    def _extract_via_gemini_vision(self, file_path: Path) -> Tuple[str, float]:
-        """
-        Gemini Vision fallback OCR.
-        Called when Tesseract is unavailable OR returns empty for a screenshot.
-        Uses google.genai SDK with gemini-2.0-flash for OCR.
-        Returns extracted text at 0.75 confidence (AI-assisted, not pixel-perfect).
-        """
-        try:
-            from config import settings as _cfg
-            api_key = getattr(_cfg, "gemini_api_key", "") or os.getenv("GEMINI_API_KEY", "")
-            if not api_key:
-                logger.warning("Gemini Vision OCR: no API key — skipping")
-                return "", 0.0
-
-            client = _genai_vision_sdk.Client(api_key=api_key)
-
-            with open(file_path, "rb") as f:
-                image_bytes = f.read()
-
-            suffix = file_path.suffix.lower()
-            mime_map = {
-                ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
-                ".png": "image/png",  ".bmp": "image/bmp",
-                ".gif": "image/gif",  ".tiff": "image/tiff",
-                ".webp": "image/webp",
-            }
-            mime = mime_map.get(suffix, "image/png")
-
-            response = client.models.generate_content(
-                model=getattr(_cfg, "gemini_model", "gemini-2.0-flash"),
-                contents=[
-                    _genai_vision_types.Part.from_bytes(data=image_bytes, mime_type=mime),
-                    (
-                        "Extract ALL visible text from this image exactly as it appears. "
-                        "Include transaction IDs, amounts, dates, phone numbers, UPI IDs, "
-                        "bank account numbers, names, and any other text. "
-                        "Return ONLY the extracted text, nothing else. "
-                        "If the image contains no text, respond with: NO_TEXT"
-                    ),
-                ],
-                config=_genai_vision_types.GenerateContentConfig(
-                    temperature=0.0,
-                    max_output_tokens=800,
-                ),
-            )
-
-            raw = (response.text or "").strip()
-            if not raw or raw == "NO_TEXT":
-                logger.info(f"Gemini Vision: no text found in {file_path.name}")
-                return "", 0.0
-
-            cleaned = self._clean_text(raw)
-            logger.info(f"Gemini Vision OCR: {len(cleaned)} chars from {file_path.name}")
-            return cleaned, 0.75   # AI-assisted confidence level
-
-        except Exception as e:
-            logger.error(f"Gemini Vision OCR failed for {file_path}: {e}")
+    def _read_scanned_pdf(self, path: Path) -> Tuple[str, float]:
+        if not self.available():
             return "", 0.0
-
-    def _extract_from_text_file(self, file_path: Path) -> Tuple[str, float]:
-        """Read plain text files directly."""
+        import pypdfium2
+        texts, confidences = [], []
+        document = pypdfium2.PdfDocument(str(path))
         try:
-            text = file_path.read_text(encoding="utf-8", errors="replace")
-            return self._clean_text(text), 1.0
-        except Exception as e:
-            logger.error(f"Text file read failed: {e}")
-            return "", 0.0
+            for index in range(min(len(document), MAX_SCANNED_PAGES)):
+                text, confidence = self._read_image(document[index].render(scale=200 / 72).to_pil())
+                if text:
+                    texts.append(text)
+                    confidences.append(confidence)
+        finally:
+            document.close()
+        return "\n".join(texts), round(sum(confidences) / len(confidences), 3) if confidences else 0.0
 
-    def _extract_from_pdf(self, file_path: Path) -> Tuple[str, float]:
-        """
-        Extract text from PDF using pdfplumber (best), then pypdf (fallback),
-        then pdf2image + Tesseract for scanned PDFs (last resort).
-        """
-        # ── Method 1: pdfplumber (best for digital PDFs) ──────────────
-        if PDFPLUMBER_AVAILABLE:
-            try:
-                texts = []
-                with pdfplumber.open(str(file_path)) as pdf:
-                    for page in pdf.pages:
-                        page_text = page.extract_text()
-                        if page_text:
-                            texts.append(page_text)
+    @staticmethod
+    def _clean(text: str) -> str:
+        text = re.sub(r"[^\n\x20-\x7E\u0900-\u097F\u20B9]", " ", text or "")
+        text = re.sub(r"[ \t]+", " ", text)
+        return re.sub(r"\s*\n\s*", "\n", text).strip()
 
-                        # Also extract tables as text
-                        tables = page.extract_tables()
-                        for table in tables:
-                            for row in table:
-                                row_text = " | ".join(
-                                    str(cell) if cell else ""
-                                    for cell in row
-                                )
-                                if row_text.strip():
-                                    texts.append(row_text)
-
-                if texts:
-                    combined = "\n".join(texts)
-                    cleaned = self._clean_text(combined)
-                    if len(cleaned) > 20:
-                        logger.info(f"pdfplumber extracted {len(cleaned)} chars from {file_path.name}")
-                        return cleaned, 0.90
-            except Exception as e:
-                logger.warning(f"pdfplumber failed for {file_path}: {e}")
-
-        # ── Method 2: pypdf fallback ──────────────────────────────────
-        if PYPDF_AVAILABLE:
-            try:
-                reader = PdfReader(str(file_path))
-                texts = []
-                for page in reader.pages:
-                    text = page.extract_text()
-                    if text:
-                        texts.append(text)
-
-                if texts:
-                    combined = "\n".join(texts)
-                    cleaned = self._clean_text(combined)
-                    if len(cleaned) > 20:
-                        logger.info(f"pypdf extracted {len(cleaned)} chars from {file_path.name}")
-                        return cleaned, 0.80
-            except Exception as e:
-                logger.warning(f"pypdf failed for {file_path}: {e}")
-
-        # ── Method 3: pdf2image + Tesseract for scanned PDFs ─────────
-        if PDF2IMAGE_AVAILABLE and TESSERACT_AVAILABLE:
-            try:
-                images = convert_from_path(str(file_path), dpi=200, first_page=1, last_page=5)
-                texts = []
-                confidences = []
-                lang = self._get_lang()
-                for img in images:
-                    gray = self._preprocess_for_ocr(img)
-                    data = pytesseract.image_to_data(
-                        gray,
-                        lang=lang,
-                        output_type=pytesseract.Output.DICT,
-                        config="--oem 3 --psm 3",
-                    )
-                    words = []
-                    for i, word in enumerate(data["text"]):
-                        conf = int(data["conf"][i])
-                        if conf > 15 and word.strip():
-                            words.append(word)
-                            confidences.append(conf)
-                    texts.append(" ".join(words))
-
-                combined = " ".join(texts)
-                avg_conf = sum(confidences) / len(confidences) / 100.0 if confidences else 0.5
-                cleaned = self._clean_text(combined)
-                if cleaned:
-                    logger.info(f"pdf2image+OCR extracted {len(cleaned)} chars from {file_path.name}")
-                    return cleaned, round(avg_conf, 3)
-            except Exception as e:
-                logger.warning(f"pdf2image+OCR failed for {file_path}: {e}")
-
-        # ── Final fallback ────────────────────────────────────────────
-        logger.warning(f"All PDF extraction methods failed for {file_path.name}")
-        return "[PDF text extraction failed — install pdfplumber for best results]", 0.1
-
-    def _clean_text(self, text: str) -> str:
-        """Normalize and clean extracted text for downstream AI processing."""
-        if not text:
-            return ""
-        text = re.sub(r"\s+", " ", text)
-        text = re.sub(r"[^\x20-\x7E\u0900-\u097F]", " ", text)
-        return text.strip()
-
-    def extract_exif_metadata(self, file_path: str | Path) -> dict:
-        """
-        Extract EXIF metadata from images for forensic analysis.
-        GPS coordinates, device info, and original timestamp are forensically significant.
-        """
-        if not TESSERACT_AVAILABLE:
-            return {}
+    @staticmethod
+    def extract_exif_metadata(file_path) -> dict:
+        """Readable EXIF tags, for display to the officer."""
         try:
-            img = Image.open(file_path)
-            exif_raw = img.getexif() or None
-            if not exif_raw:
-                return {}
-            readable = {}
-            for tag_id, value in exif_raw.items():
-                tag = ExifTags.TAGS.get(tag_id, str(tag_id))
-                if isinstance(value, bytes):
-                    continue
-                readable[tag] = str(value)[:200]
-            return readable
+            with Image.open(file_path) as image:
+                exif = image.getexif()
+                tags = dict(exif.items())
+                tags.update(exif.get_ifd(ExifTags.IFD.Exif))
         except Exception:
             return {}
+        return {
+            ExifTags.TAGS.get(tag, str(tag)): str(value).strip("\x00 ")[:200]
+            for tag, value in tags.items()
+            if not isinstance(value, (bytes, dict)) and tag != ExifTags.IFD.Exif
+        }

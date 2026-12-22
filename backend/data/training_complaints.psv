@@ -1,0 +1,410 @@
+# category|text   Training examples for services/category_model.py. Synthetic; contains no real complaints.
+Financial Crime|I got a message that my bank account will be blocked and after I followed the steps my salary was gone
+Financial Crime|There is an entry of Rs 15,000 in my passbook that I did not make
+Financial Crime|My atm card got stuck in the machine and later cash was taken out by someone else
+Financial Crime|The man on phone said he will activate my card, I read out the number that came on SMS and money got cut
+Financial Crime|money keeps getting deducted automatically and bank says I approved it but I never did
+Financial Crime|Somebody shopped online with my card details in another country
+Financial Crime|My phone network went dead for a few hours and when it returned my savings were empty
+Financial Crime|I scanned a QR to receive payment and instead the amount was debited
+Financial Crime|My grandmother told the caller the six digit number and her account became zero
+Financial Crime|unknown beneficiary was added in my netbanking and transfers were done at midnight
+Financial Crime|Wrong UPI payment request came with name of electricity office and I approved it by mistake
+Financial Crime|He made me share my mobile screen to fix the refund and emptied my wallet
+Financial Crime|mere account se bina bataye paise kat gaye, bank kuch nahi bata raha
+Financial Crime|ATM se kisi ne paise nikal liye jabki card mere paas tha
+Financial Crime|fake app se mera bank balance khatam ho gaya
+Financial Crime|My stolen phone was used to send money through my payment app
+Financial Crime|cheque from my book was copied and encashed
+Financial Crime|A subscription I do not recognise is billed to my credit card
+Financial Crime|My demat account was accessed and my shares were sold without my instruction
+Financial Crime|An SMS link opened a page like my bank and after login two payments went out
+Financial Crime|AEPS withdrawal was done using my fingerprint at a kiosk I never visited
+Financial Crime|I pressed a number on an automated call and funds left my account
+Cyber Fraud|I paid for a phone online and received a brick in the box
+Cyber Fraud|The travel agent took full payment for our tour and there were no bookings in our name
+Cyber Fraud|My friend and I put money in an app that doubled deposits and now it does not open
+Cyber Fraud|They told me to complete ratings for hotels and deposit more money to release my earnings
+Cyber Fraud|A man I met online wanted money for his ticket to visit me and then he disappeared
+Cyber Fraud|I was selected for a cruise ship job, paid for medical and training, and the company does not exist
+Cyber Fraud|The puppy seller asked for transport charges again and again and no puppy came
+Cyber Fraud|Paid token amount for renting a house shown on a website, the owner knows nothing about it
+Cyber Fraud|I gave money for guaranteed government exam results and the person stopped replying
+Cyber Fraud|A trading guru on Telegram took fees and my deposit and removed me from the group
+Cyber Fraud|The gold coins sold to me through an online page are fake metal
+Cyber Fraud|My father bought a fake insurance policy from a telecaller and paid three premiums
+Cyber Fraud|I was promised a dealership of a well known brand and paid a security deposit into a private account
+Cyber Fraud|online kapde mangaye the, paise le liye par saman nahi aaya
+Cyber Fraud|naukri dilane ke naam par paise le kar bhaag gaya
+Cyber Fraud|paisa double karne wali scheme me mera sara paisa doob gaya
+Cyber Fraud|The charity I donated to turned out to be made up
+Cyber Fraud|He sold me concert tickets that were already used
+Cyber Fraud|A loan company took processing fees and insurance charges but no loan was ever given
+Cyber Fraud|I paid for an online course and the site closed next day
+Cyber Fraud|The healer online charged me repeatedly promising to cure my disease
+Cyber Fraud|I won a car in a contest and had to pay road tax first, it was a lie
+Cyber Fraud|crypto exchange shows my balance but does not let me take the money out
+Cyber Fraud|I advanced money to a wholesaler for masks and nothing was shipped
+Impersonation|A person called as an officer of the narcotics bureau and scared me into sending money
+Impersonation|They said there is a warrant against me and kept me on the call all day
+Impersonation|Caller said he is from the telephone authority and my connection is involved in a crime
+Impersonation|My aunt received a message from my picture on a new number asking for money for an emergency
+Impersonation|Our company received an invoice from a mail id almost the same as our vendor and we paid the wrong account
+Impersonation|Someone pretending to be our general manager asked staff to buy vouchers
+Impersonation|A man in uniform on video told me I am under investigation and must deposit money for checking
+Impersonation|A website copying our hospital is taking appointments and fees from patients
+Impersonation|A fraud person uses our temple trust's name to collect donations
+Impersonation|The caller cried like my daughter and said police caught her, I sent money at once
+Impersonation|police ban kar phone kiya aur bola tumhare naam case hai paise bhejo
+Impersonation|mere dost ki photo laga kar kisi ne mujhse paise mange
+Impersonation|A fake army officer contacted me and used an ID card to gain my trust
+Impersonation|He claimed to be a judge's assistant who can settle my case for a fee
+Impersonation|Someone made a duplicate of our shop's page and customers are paying them
+Impersonation|Caller claiming to be from the tax office said I would be arrested today
+Impersonation|A person acting as our school's accountant told parents to pay fees into a new account
+Impersonation|Email from fake embassy official asked for visa clearance money
+Impersonation|A man said he was from customs and there was contraband in a courier in my name
+Impersonation|The minister's secretary who called me was not real and I had already paid
+Identity Theft|A loan I never took appears in my credit report
+Identity Theft|My photograph is on a dating profile that I did not make
+Identity Theft|Someone opened a bank account with my papers and it was used by criminals
+Identity Theft|Another person is working in a factory using my identity papers
+Identity Theft|A SIM card is running in my name without my knowledge
+Identity Theft|My signature was forged on a rental agreement submitted online
+Identity Theft|An account with my picture and name is talking to my relatives
+Identity Theft|mere aadhaar par kisi aur ne loan le liya
+Identity Theft|meri photo laga kar nakli account banaya hai
+Identity Theft|I am shown as director of a company I have never heard of
+Identity Theft|My degree certificate was copied and used by someone else to get a job
+Identity Theft|Income tax notice came for business done on my PAN by unknown people
+Identity Theft|Someone bought a vehicle on finance using my documents
+Identity Theft|My ration card details were used by others to draw benefits
+Identity Theft|A second profile of me is sending requests to my colleagues
+Identity Theft|My old photocopy of licence was used to book hotel rooms
+Identity Theft|A person is giving my name and address whenever he is caught
+Identity Theft|They used my identity to buy a phone on EMI
+Identity Theft|Unknown person claims to be me in online groups and answers as me
+Identity Theft|GST number exists in my name and I am a housewife
+Extortion|He has my private pictures and wants money every week
+Extortion|If I do not pay by tonight they will show the video to my parents
+Extortion|I receive calls saying pay up or your shop will burn
+Extortion|The loan agents sent bad edited images of me to my office group and still want money
+Extortion|She recorded our call and now says she will tell everyone unless I transfer cash
+Extortion|A caller says he will file a false rape case unless I settle with money
+Extortion|They took control of my page and will give it back only for payment
+Extortion|Somebody claims to have my browser history and is asking for bitcoin
+Extortion|paise do nahi to photo sabko bhej dunga aisa bol raha hai
+Extortion|video banakar dhamki de raha hai aur paise mang raha hai
+Extortion|A local goon messages that I must pay every month to keep my business safe
+Extortion|He threatens to publish our company's secrets if we do not give him money
+Extortion|My former partner says money or the pictures go online
+Extortion|I already paid twice but the blackmailer keeps raising the price
+Extortion|A journalist asks for cash to not print a story against me
+Extortion|They will post fake reviews and ruin my hotel unless I pay
+Extortion|Recovery people abuse my contacts and demand much more than the loan
+Extortion|The man says he will harm my children if fifty thousand is not kept ready
+Extortion|I removed my clothes on a video call and now they want money to delete it
+Extortion|He is forcing me to do things by saying he will leak my chats
+Child Safety|An adult is asking my little girl for photographs on a game
+Child Safety|A man offered my son money to send videos of his body
+Child Safety|I found pictures of small children being abused in a chat group
+Child Safety|Someone is trying to meet my school going daughter after chatting with her
+Child Safety|My twelve year old was shown dirty videos by a person online
+Child Safety|A coach is texting underage players late at night with dirty talk
+Child Safety|A teenager's private picture is being forwarded among students
+Child Safety|An older man online pretends to be a boy and talks to children
+Child Safety|meri beti 10 saal ki hai aur ek aadmi use gande message bhej raha hai
+Child Safety|bacchon ke ashleel video group me share ho rahe hain
+Child Safety|A site is selling films with minors in them
+Child Safety|A stranger told my eight year old to keep their chats hidden from us
+Child Safety|My younger sister, 14, was tricked into sending pictures and is terrified
+Child Safety|A neighbour photographed little girls at the pool and uploaded it
+Child Safety|He asked my son to go to a hotel and not tell his mother
+Child Safety|The person asks what my daughter wears to bed, she is eleven
+Child Safety|Classmates made a fake naked image of a girl in grade nine
+Child Safety|A tutor on video class asked a child to show herself
+Child Safety|Someone live streams children in bad situations for money
+Child Safety|An uncle from a gaming group sends toys to my boy and wants him alone
+Data Breach|I cannot open my email because somebody changed the details
+Data Breach|All our office documents have strange endings and do not open
+Data Breach|Our customers' phone numbers and addresses are available for download online
+Data Breach|An ex staff member still enters our system and deletes files
+Data Breach|My social media was taken over and posts I did not make are appearing
+Data Breach|Our website now shows a message from hackers
+Data Breach|Someone reads my mails, I can see devices I do not own
+Data Breach|The app we use has exposed our members' personal details to the public
+Data Breach|mera instagram kisi ne le liya password badal diya
+Data Breach|mera whatsapp dusre phone me chal raha hai
+Data Breach|Our server was attacked and backups were wiped
+Data Breach|A competitor obtained our price lists by entering our cloud account
+Data Breach|The students' marks were altered by someone who got into the college portal
+Data Breach|My laptop cursor moves on its own and files are missing
+Data Breach|An employee emailed the client list to himself before leaving
+Data Breach|The hospital's records leaked and strangers know my illness
+Data Breach|Login alerts from foreign cities come every night on my account
+Data Breach|A note on the computer says pay to get your files back
+Data Breach|Our billing software was tampered with from outside
+Data Breach|My YouTube channel was stolen and renamed
+Online Harassment|He sends me filthy messages from new numbers daily
+Online Harassment|People in a group are making fun of my caste and looks
+Online Harassment|My ex uploaded our private video on the internet
+Online Harassment|A man watches where I go and writes to me about it
+Online Harassment|She is telling lies about me on social media to ruin my marriage
+Online Harassment|I get calls from strangers because my number was written on an adult page
+Online Harassment|He wrote that he will break my legs when he sees me
+Online Harassment|A colleague comments vulgar things under all my photos
+Online Harassment|roz gande message aate hain alag alag number se
+Online Harassment|mujhe online badnaam kar raha hai aur gaaliyan deta hai
+Online Harassment|Someone keeps sending parcels and food to my home to trouble me
+Online Harassment|The accused said I will be shot if I go to court
+Online Harassment|My hidden bathroom video was put in a chat group
+Online Harassment|A group of trolls has been attacking me since I posted my opinion
+Online Harassment|He made a page to insult my late father
+Online Harassment|My neighbour writes that he will set my house on fire
+Online Harassment|An old classmate refuses to stop contacting me and gets angry when I ignore him
+Online Harassment|My previous employer posts that I am a thief which is false
+Online Harassment|He says he knows my children's school and I should be afraid
+Online Harassment|My wife is getting obscene calls at two in the night
+Other Cybercrime|My songs are being sold by another person without my consent
+Other Cybercrime|A site is selling fake medicines and banned drugs
+Other Cybercrime|Someone copied my entire blog and shows it as his work
+Other Cybercrime|A gambling site is running openly and ruining boys in our area
+Other Cybercrime|Pistols are advertised for sale on a social media page
+Other Cybercrime|A channel spreads messages to start riots between communities
+Other Cybercrime|My software is offered as a cracked download
+Other Cybercrime|Fake university degrees are being sold on a website
+Other Cybercrime|Our film is available on a piracy site a day after release
+Other Cybercrime|Counterfeit notes are offered through a messaging channel
+Other Cybercrime|A page posts false news about a bomb at the station
+Other Cybercrime|My laptop shows popups and has become very slow
+Other Cybercrime|Exam question papers are being sold online before the exam
+Other Cybercrime|Satta aur jua ka app chal raha hai gaon me
+Other Cybercrime|A shop's product photographs that I clicked are used by others
+Other Cybercrime|Someone is selling wild animal skins on the internet
+Other Cybercrime|I want guidance about a cyber matter
+Other Cybercrime|Somebody registered a web domain with our brand and wants to sell it to us
+Financial Crime|On 12 March 2026 a caller posing as HDFC Bank took my OTP and Rs 45,000 was debited by UPI to fraud@ybl. His number was 9876501234.
+Financial Crime|My SIM stopped working on 3 Jan 2026 and next morning Rs. 3,40,000 had been transferred out of my SBI account through net banking in five transactions. I never shared any OTP.
+Financial Crime|i got sms that my kyc is expired and i clicked the link sbi-kyc-update.xyz and after that 18500 rupees got deducted from my account on 5/2/2026
+Financial Crime|Someone used my ICICI credit card for two purchases of Rs 22,300 on an international website on 18 February 2026. The card is still with me.
+Financial Crime|A person sent me a UPI collect request on PhonePe saying it is a refund. I entered my PIN and lost Rs 750 on 2 April 2026. The UPI ID was refund.help@ibl.
+Financial Crime|Customer care ne AnyDesk install karwaya aur mere account se 1.2 lakh nikal gaye, date 14/01/2026, number 8899001122
+Cyber Fraud|I ordered a washing machine from an Instagram page on 9 January 2026 and paid Rs 14,999 by Google Pay. Nothing was delivered and the seller has blocked me.
+Cyber Fraud|I was added to a Telegram group for stock tips and invested Rs 8,50,000 through their app between November and January. The app shows profit but withdrawal is refused unless I pay more tax.
+Cyber Fraud|A recruiter from a company called BrightPath Careers offered me a data entry job and collected Rs 6,500 as registration fee on 21/11/2025. After payment the phone 7700112233 is switched off.
+Cyber Fraud|I met a woman on a matrimonial site who said she is a doctor in London. She said customs has held her gift parcel and I paid Rs 62,000 to release it.
+Cyber Fraud|Got a WhatsApp message on 6 March 2026 from +447700900123 saying I won KBC lottery of 25 lakh and to pay processing fee. I did not pay anything but want to report the number.
+Cyber Fraud|Task karne ke paise milenge bolkar Telegram par 2,75,000 rupaye le liye, pehle 500 wapas diya tha phir block kar diya
+Online Harassment|My ex-colleague Suresh Naik keeps sending me abusive messages on WhatsApp every night from 9123456780 even after I blocked him twice. It has been going on since December 2025.
+Online Harassment|A man named Vikas Rana is messaging me on Instagram that he will throw acid on me if I do not meet him. He knows my college and followed me home on 11 February 2026.
+Online Harassment|Some students have made a meme page about me on Instagram and post insulting comments about my body every day. The page is @collegeroasts22.
+Online Harassment|Unknown person keeps calling at night from different numbers and uses obscene language with my mother. Last call was 04/03/2026 from 9345612780.
+Identity Theft|Someone took a loan of Rs 40,000 in my name using my PAN card and Aadhaar copy. I came to know on 19 January 2026 when recovery agents called me.
+Identity Theft|There is a fake Facebook profile with my name and photos sending friend requests to my relatives. Link is facebook.com/rekha.joshi.9981. I did not create it.
+Identity Theft|My Aadhaar was used to issue three SIM cards I never applied for, I checked on the TAFCOP portal on 2 March 2026.
+Extortion|A girl video called me on WhatsApp on 8 March 2026, recorded me and now a man is asking Rs 30,000 or he will send the nude video to my family. Number is 8001234567.
+Extortion|I took Rs 5,000 from an instant loan app called CashFly and repaid it, but they are threatening to send morphed photos of me to all my contacts unless I pay Rs 15,000 more.
+Extortion|An email says my computer was recorded and demands 0.05 bitcoin within 48 hours otherwise the video goes to my office. I received it on 1 April 2026. I have not paid.
+Extortion|Mere photo edit karke blackmail kar raha hai, 20,000 maang raha hai nahi to viral kar dega. Uska number 9988771122 hai
+Child Safety|My 13 year old daughter has been getting messages from an adult on Snapchat asking for her pictures without clothes. His username is dark_rider07.
+Child Safety|I found a Telegram channel sharing sexual videos of children. The channel link is t.me/xxchannel and I saw it on 7 March 2026.
+Data Breach|All files on our clinic's server were encrypted on 25 February 2026 and a note asks for 2 bitcoin to unlock them. Patient records of around 9,000 people are affected.
+Data Breach|My Gmail account was hacked on 17 January 2026. The recovery phone was changed and I can no longer log in.
+Data Breach|A former employee, Nitin Arora, downloaded our full customer database of 60,000 records on 10 December 2025 and is selling it to competitors.
+Impersonation|A man in police uniform on Skype said my parcel had drugs, kept me on video call for two days saying I was under digital arrest, and made me transfer Rs 11,00,000 on 4 February 2026.
+Impersonation|I got a WhatsApp message from someone using my boss's photo and name asking for gift cards. I bought cards worth Rs 20,000 and sent the codes on 13 March 2026.
+Impersonation|A caller used a voice exactly like my nephew saying he had an accident and needed money. I sent Rs 50,000 on Google Pay to 9012345678 on 28 February 2026.
+Other Cybercrime|A website is streaming my paid course videos without permission at learnfree-tube.com since January 2026. I hold the copyright.
+Other Cybercrime|I think there is a virus in my phone, it is slow and shows ads.
+Cyber Fraud|I lost money in online fraud. Please investigate.
+Other Cybercrime|Someone did something wrong to me on the internet and I want justice please help me immediately.
+Data Breach|My Instagram is hacked please help
+Online Harassment|Somebody is harassing me online.
+Financial Crime|Money was deducted from my account without permission please look into it.
+Extortion|An unknown person is blackmailing me with my private photos. I am scared.
+Financial Crime|मेरे खाते से 15 जनवरी 2026 को 2,10,000 रुपये निकाल लिए गए। बैंक अधिकारी बनकर फोन आया था और OTP पूछा गया। नंबर 9811122233 था।
+Extortion|एक व्यक्ति मेरी निजी तस्वीरें वायरल करने की धमकी देकर 25,000 रुपये मांग रहा है। उसका नंबर 9900112233 है।
+Cyber Fraud|I am a skilled carpenter. I paid Rs 9,000 on 3 March 2026 for a power tool on OLX, the seller sent a fake courier receipt and stopped answering.
+Financial Crime|I am writing to report that Rs 27,000 was withdrawn from an ATM in Gaya on 16 February 2026 using a clone of my PNB debit card while I was in Patna. Kindly take action.
+Online Harassment|My husband's brother posted my private photos on Facebook on 20 January 2026 after a family dispute and people from my village have seen them. I feel like ending my life.
+Impersonation|Someone is running a page pretending to be our company Shree Balaji Travels and taking booking advances from customers. Three customers paid Rs 12,000 each in January 2026.
+Financial Crime|Rs 9,999 was debited from my Paytm wallet on 22 January 2026 at 3 am while I was asleep. I had not done any transaction.
+Financial Crime|My father shared a code with a man who said he was from Axis Bank and within minutes 4 lakh rupees left his savings account. This happened on 9 February 2026.
+Financial Crime|searched google for swiggy customer care, called 7890123456, he told me to install quicksupport and then 31000 was gone from my kotak account
+Financial Crime|Electricity bill update ke naam par link bheja, click karte hi 1,65,000 rupaye account se cut gaye 10 march 2026 ko
+Financial Crime|My debit card was skimmed at a petrol pump and Rs 48,200 was spent at a jewellery shop in Surat on 27/12/2025. The bank refuses to refund.
+Financial Crime|Fastag recharge site took Rs 500 twice from my card on 11 March 2026 and I did not authorise the second payment.
+Cyber Fraud|Booked a cottage in Manali from a website himview-stays.in and paid 11,500 advance on 15 December 2025. When we reached there was no such place.
+Cyber Fraud|I put 6 lakh into a crypto trading platform recommended by a woman I met on a dating app. Now the website has closed and she does not reply.
+Cyber Fraud|Seller on Facebook Marketplace claimed to be an army officer selling a scooter and took Rs 21,000 in three parts for transport and GST on 19 January 2026.
+Cyber Fraud|They promised a work from home typing job and later said I made errors and must pay Rs 7,200 as legal penalty, which I paid on 30 January 2026 to jobs.typing@okaxis.
+Cyber Fraud|Received a call from 8012345678 on 5 April 2026 offering a personal loan at 2% if I pay a file charge first. I refused and no money was lost.
+Cyber Fraud|Paid Rs 1,45,000 to a consultancy named SkyRoute Visas for a Canada work permit; the offer letter was forged and their office is shut since February 2026.
+Cyber Fraud|OLX pe mobile becha tha, buyer ne galat QR code bhejkar 16000 le liye, 12 feb 2026
+Online Harassment|A man I rejected on a dating app is posting my phone number in groups with vulgar captions and strangers call me all day since 2 March 2026.
+Online Harassment|My neighbour Deepak sent voice notes on WhatsApp on 23 January 2026 saying he will kill me and my son over the parking dispute.
+Online Harassment|An anonymous account @truth_teller_91 is spreading false stories about my character on Twitter and tagging my employer since November 2025.
+Online Harassment|My former boyfriend keeps making new accounts to message me and tracks when I am online. I asked him to stop many times since January 2026.
+Online Harassment|Someone uploaded an intimate video of me to a porn website without my consent. I found it on 6 February 2026 at the link videosite.example/9921.
+Identity Theft|A company has been registered on GST portal with my PAN and I got a tax notice on 14 February 2026 though I have never done business.
+Identity Theft|My photos are being used on a matrimonial profile with a different name. A family contacted me on 3 March 2026 thinking I was that person.
+Identity Theft|Bank says I have a credit card with dues of Rs 73,000 but I never applied. Someone submitted my documents with another address.
+Identity Theft|mere naam se fake instagram id bana ke logo se baat kar raha hai koi, id ka naam neha_official_22 hai
+Extortion|Loan recovery people from RupeeNow app have sent obscene edited pictures of my wife to my contacts and want Rs 9,000 today. Calls come from 9345678123.
+Extortion|The person says pay Rs 50,000 or he will release our chats and pictures to my husband. First message came on 18 March 2026 on Telegram from @rk_hunter.
+Extortion|A hacker locked my YouTube channel and wants 500 dollars in USDT to return it. He contacted me on 2 February 2026.
+Extortion|Video call ka screen recording bhejkar paise maang rahe hain, 10,000 de chuka hoon ab 40,000 aur maang rahe hain warna family ko bhej denge
+Extortion|Gang leader called from an international number on 12 January 2026 demanding protection money of Rs 25,00,000 or my shop will be shot at.
+Child Safety|A stranger on an online game asked my son, who is 11, to turn on the camera and undress. The player name is ShadowKing_x.
+Child Safety|A tuition teacher is sending vulgar messages to class 8 girls on WhatsApp. My niece showed me the chat on 24 February 2026.
+Child Safety|Someone shared an obscene clip of a minor girl from our locality in a WhatsApp group on 1 March 2026.
+Data Breach|Ransomware hit our factory's accounting computers on 4 March 2026, everything has a .locked extension and they want payment in crypto.
+Data Breach|Somebody logged in to my Facebook from Kolkata on 29 January 2026 and changed the password and email. I cannot access it.
+Data Breach|Our school website was defaced on 26 January 2026 and the admin password no longer works.
+Data Breach|We found our hospital's patient list with phone numbers and diagnoses for sale on a forum on 8 February 2026, about 20,000 entries.
+Impersonation|Callers claiming to be CBI and RBI officers told me my account was used for money laundering and I had to move Rs 7,80,000 to a safe account on 21 January 2026.
+Impersonation|Our accounts clerk got an email that looked like it was from the managing director and paid Rs 88,000 to a new vendor account on 17 March 2026.
+Impersonation|A friend's hacked WhatsApp asked me for urgent hospital money and I sent Rs 15,000 on 13 January 2026; my friend says it was not him.
+Impersonation|I received a call on 9 March 2026 from 9512345678 claiming to be from the income tax department threatening arrest. I hung up and lost nothing.
+Other Cybercrime|Someone is selling pirated copies of my book as PDF on Telegram channel t.me/freebooks since February 2026.
+Other Cybercrime|A website is openly offering guns and narcotics with home delivery in Pune. I saw it on 3 March 2026 at quickarms.example.
+Cyber Fraud|I was cheated online by a seller. Take action.
+Financial Crime|Some amount got debited and I don't know how.
+Online Harassment|A person is troubling me on social media since many days.
+Extortion|Someone is threatening to leak my personal video and asking for money.
+Data Breach|my facebook account has been hacked by someone
+Financial Crime|किसी ने मेरे यूपीआई से 1,80,000 रुपये ट्रांसफर कर लिए। यह 7 मार्च 2026 को हुआ। मैंने किसी को पिन नहीं बताया।
+Financial Crime|My mother is 68. On 3 March somebody rang her about a pension update and by evening her fixed deposit of 9 lakh had been broken and moved to an unknown beneficiary.
+Financial Crime|I noticed two ATM withdrawals of Rs 10,000 each on 12 February from Ranchi. I live in Kochi and the card was in my purse.
+Financial Crime|Received a text that my reward points of 5899 are expiring. Filled card number on the page rewardz-redeem.top and Rs 39,900 went to some gaming site.
+Financial Crime|Rs 149 is being charged to my card every month by an app called StreamPlus that I uninstalled in October.
+Financial Crime|bank wala bol ke phone kiya, app download karaya, thodi der me 3 lakh 20 hazar saaf ho gaye. 4 march ki baat hai
+Cyber Fraud|We hired a caterer found on Instagram for my sister's wedding, gave Rs 35,000 token on 10 January and he never turned up. Phone 9445566778 is off.
+Cyber Fraud|A broker persuaded me to buy shares of a company before listing. I gave him Rs 12 lakh through three cheques. The shares do not exist.
+Cyber Fraud|Bought concert passes from a reseller on Twitter for Rs 18,000 and the gate staff said they were duplicates. His handle is @passwala_in.
+Cyber Fraud|A man said he could get my son into an engineering college under management quota and took Rs 75,000 in cash and GPay. The college has never heard of him.
+Cyber Fraud|An SMS says I am selected for a job at the airport and must deposit Rs 2,000 for uniform. I have not deposited anything. Sender 7012349876.
+Cyber Fraud|A pandit on YouTube promised to remove black magic and kept asking for more puja money. I have paid him 1.6 lakh since August.
+Impersonation|Two men on a video call showed a court order and told me to stay in my room until I cleared my name. I sent them Rs 22 lakh over three days in January.
+Impersonation|Our supplier's bank details were changed in an email that turned out not to be from them and we paid Rs 95,000 to the wrong party on 6 March.
+Impersonation|A person using the DP of our college principal messaged several teachers for Amazon vouchers. Two teachers bought vouchers of Rs 5,000 each.
+Impersonation|A recorded call said my number will be disconnected in two hours by the telecom department, press 9. I cut the call. Number was 8045671234.
+Identity Theft|CIBIL shows a personal loan of Rs 1,10,000 from a finance company I have never dealt with. They have a copy of my PAN with a different photo.
+Identity Theft|A stranger is chatting with men on a dating app pretending to be me. She uses pictures lifted from my Instagram.
+Identity Theft|My voter ID was used to activate a mobile number which is now linked to a fraud case in Nagpur, police called me on 2 February.
+Extortion|After a video chat with a stranger I got clips of myself with a message to transfer Rs 25,000 before midnight. He has listed the names of my relatives.
+Extortion|My ex wants me to come back or give him one lakh, otherwise he says our pictures will reach my in-laws.
+Extortion|The lending app QuickRupee has called me 60 times today and told my colleagues that I am a thief. They want double the amount I borrowed.
+Extortion|Someone emailed our hotel that he will post hundreds of one star reviews unless we send Rs 20,000 in crypto by Friday.
+Child Safety|My daughter is in class 6. A man she met on Roblox has persuaded her to send him selfies in her swimsuit and now wants more.
+Child Safety|I came across a folder on a file sharing site with abuse videos of very young kids. The address is filebox.example/a81.
+Child Safety|An unknown man sends gifts to my 12 year old through a gaming app and tells him not to inform his parents.
+Data Breach|Since 5 March I am locked out of my Instagram business page with 40,000 followers. The login email now shows a Russian address.
+Data Breach|None of the computers in our co-operative bank branch open since Monday. The screen shows a skull and a wallet address with a countdown.
+Data Breach|A sales executive who resigned in December took a pen drive with details of all our policy holders, about 14,000 people, and joined a rival.
+Data Breach|My Gmail shows logins from Vietnam and all my sent mails were deleted on 1 March.
+Online Harassment|A boy from my old school messages every day that he will come to my hostel and cut my face. His number is 9870011223.
+Online Harassment|Members of a housing society WhatsApp group call me characterless and share jokes about my divorce. This began on 14 January.
+Online Harassment|I get 30 to 40 missed calls daily from a man I met once at a wedding. He also waits outside my office. His name is Ramesh.
+Online Harassment|My roommate secretly filmed me bathing and the clip is on a Telegram group since 9 February.
+Other Cybercrime|A channel on YouTube reuploads all my cooking videos with my logo cropped out. It has been doing this since November 2025.
+Cyber Fraud|Got cheated in online shopping.
+Online Harassment|a guy is sending me bad messages
+Data Breach|whatsapp hacked what to do
+Other Cybercrime|Please contact me regarding a cyber matter, it is urgent.
+Identity Theft|Someone filed a police complaint using my identity in Bengaluru on 30/11/2025. I received summons for a crime I did not commit.
+Identity Theft|Someone forged my signatures and used my identity documents to purchase property worth Rs.55000 in Lucknow on 11/06/2025.
+Identity Theft|Someone forged my signatures and used my identity documents to purchase property worth Rs.6,00,000 in Pune on 05/04/2026.
+Identity Theft|My GST registration details were stolen and used to issue fake invoices worth Rs.15000 by 14/12/2025. Business email used was scammer@yahoo.com.
+Identity Theft|Naresh Pandey is using my company ID and credentials to access client systems since 22/01/2026. I have logs and evidence of unauthorized access.
+Identity Theft|My social media accounts on YouTube were accessed without authorization on 19/09/2025 and used to post offensive content under my name.
+Identity Theft|Someone forged my signatures and used my identity documents to purchase property worth Rs.88000 in Ahmedabad on 27/07/2025.
+Identity Theft|Someone used my PAN card to file a fraudulent income tax return on 22/01/2026 claiming refund of Rs.4500 to their bank account.
+Identity Theft|Priya Mehta is using my company ID and credentials to access client systems since 27/07/2025. I have logs and evidence of unauthorized access.
+Identity Theft|Someone forged my signatures and used my identity documents to purchase property worth Rs.3,25,000 in Hyderabad on 15/03/2026.
+Identity Theft|Someone used my PAN card to file a fraudulent income tax return on 19/09/2025 claiming refund of Rs.6,00,000 to their bank account.
+Identity Theft|Someone used my PAN card to file a fraudulent income tax return on 22/01/2026 claiming refund of Rs.12500 to their bank account.
+Identity Theft|I discovered on 08/02/2026 that my photographs are being used to create fake profiles on multiple matrimony websites. Phone linked: 8899001122.
+Identity Theft|My GST registration details were stolen and used to issue fake invoices worth Rs.32000 by 30/11/2025. Business email used was scammer@yahoo.com.
+Identity Theft|Someone used my PAN card to file a fraudulent income tax return on 08/02/2026 claiming refund of Rs.88000 to their bank account.
+Identity Theft|Fraudulent electricity connection was taken in my name using forged documents in Pune. Bill of Rs.4500 accumulated by 14/12/2025.
+Extortion|I am being extorted by someone who recorded a video call on YouTube on 11/06/2025. They demand Rs.32000 or will share the recording. Contact: 9876543210.
+Extortion|Someone is extorting me using deepfake videos. They created a fake video of me and demand Rs.55000 to delete it. Contact: 8899001122 since 03/10/2025.
+Extortion|A gang from Jaipur is running online extortion. They collected my data from Instagram and are demanding Rs.23000 threatening to post it. Phone: 9123456789.
+Extortion|Someone is extorting me using deepfake videos. They created a fake video of me and demand Rs.21000 to delete it. Contact: 7890123456 since 11/06/2025.
+Extortion|I am receiving threats from unknown callers on 7700112233 to pay Rs.32000 or face physical violence. First call received on 22/01/2026.
+Extortion|I am being extorted by someone who recorded a video call on YouTube on 27/07/2025. They demand Rs.15000 or will share the recording. Contact: 8765432109.
+Extortion|A criminal gang contacted me via TikTok on 22/01/2026 claiming to have illegal content under my IP address. Demanded Rs.9999 to close the case.
+Extortion|After meeting someone on TikTok who introduced themselves as Neha Verma, they sent intimate images and are now demanding Rs.32000 threatening to share them with my family. Date of first contact: 11/06/2025.
+Extortion|I am receiving threats from unknown callers on 9988776655 to pay Rs.45000 or face physical violence. First call received on 03/10/2025.
+Extortion|Ransomware installed on my computer on 15/03/2026 encrypted all files. Attacker demands 0.3 BTC payment to 1A2B3C4D5E6F7G8H9I0J for decryption key.
+Extortion|I am receiving threats from unknown callers on 8899001122 to pay Rs.9999 or face physical violence. First call received on 30/11/2025.
+Extortion|I received threatening messages from hacker@hotmail.com demanding Rs.9999 claiming they have data about my browsing history. Date: 19/09/2025.
+Extortion|I was lured into a fake online relationship on TikTok by Naresh Pandey since 22/01/2026. After gaining trust they are now demanding Rs.75000 via UPI fraud@paytm.
+Extortion|Ransomware installed on my computer on 08/02/2026 encrypted all files. Attacker demands 0.5 BTC payment to bc1qxxx for decryption key.
+Extortion|A criminal gang contacted me via Instagram on 03/10/2025 claiming to have illegal content under my IP address. Demanded Rs.9999 to close the case.
+Extortion|A person claiming to be police officer called from 7890123456 on 19/09/2025 saying my number is linked to drugs case and demanded Rs.55000 to clear my name.
+Child Safety|My 16-year-old was asked to perform acts on video call by a stranger on YouTube on 11/06/2025. The account email is fake@tempmail.com.
+Child Safety|A person named Neha Verma from Jaipur has been communicating with my minor child aged 14 on TikTok sending inappropriate messages. Contact: 9123456789.
+Child Safety|A person using the handle @fake_person on Snapchat has been asking my minor child for photos since 22/01/2026. The child is 15 years old.
+Child Safety|A child exploitation website https://gov-scheme.xyz/register was found in my child's browser on 19/09/2025. Content includes material that violates POCSO Act.
+Child Safety|A fake coaching institute Reliance Industries in Chennai has been targeting minor girls online since 30/11/2025. Their website is https://fake-bank.com/login and contact is 9876543210.
+Child Safety|An unknown person is sharing child pornography in a LinkedIn group. The group link is https://fake-bank.com/login and it was discovered on 03/10/2025. Admin's number: 7890123456.
+Child Safety|I discovered that my child was sent inappropriate sexual content on Instagram by an unknown adult on 05/04/2026. Screenshots saved. Account: https://gov-scheme.xyz/register.
+Child Safety|My child was asked by a person on Telegram to meet in Hyderabad on 22/01/2026. They claim to be 14 years old but profile seems fake. Contact: 7890123456.
+Child Safety|Unknown adult offered money Rs.3,25,000 to my 14-year-old on Facebook for sharing private photos. Conversation started on 27/07/2025. Account: https://lottery-india.net/win.
+Child Safety|An adult posing as a teenager on Telegram has been grooming my 15-year-old child since 22/01/2026. Their account is http://fraudjobs.in/apply. Child's device shows chats from 7890123456.
+Child Safety|An adult posing as a teenager on Snapchat has been grooming my 15-year-old child since 22/01/2026. Their account is https://lottery-india.net/win. Child's device shows chats from 7654321098.
+Child Safety|My 13-year-old was asked to perform acts on video call by a stranger on WhatsApp on 03/10/2025. The account email is scammer@yahoo.com.
+Child Safety|Unknown adult offered money Rs.32000 to my 15-year-old on WhatsApp for sharing private photos. Conversation started on 08/02/2026. Account: https://gov-scheme.xyz/register.
+Child Safety|My child was asked by a person on Snapchat to meet in Bengaluru on 05/04/2026. They claim to be 13 years old but profile seems fake. Contact: 9876543210.
+Child Safety|A child exploitation website https://fake-bank.com/login was found in my child's browser on 22/01/2026. Content includes material that violates POCSO Act.
+Child Safety|Unknown adult offered money Rs.67500 to my 16-year-old on YouTube for sharing private photos. Conversation started on 08/02/2026. Account: http://fraudjobs.in/apply.
+Data Breach|Government portal with my Aadhaar data was breached on 19/09/2025. I received SMS from 7654321098 with details only the government should have.
+Data Breach|Government portal with my Aadhaar data was breached on 03/10/2025. I received SMS from 9123456789 with details only the government should have.
+Data Breach|Personal data of our hospital patients was posted on dark web forum on 27/07/2025. This includes names, addresses, medical records. Over Rs.88000 impact.
+Data Breach|Banking credentials of multiple customers including myself were leaked on ShareChat on 03/10/2025. My Axis Bank account was compromised. Ref: NEFT20251130DEF.
+Data Breach|My company database was accessed without authorization on 19/09/2025. Customer data of 55000 records was exfiltrated. IP address traced to Bengaluru.
+Data Breach|An unknown party from Chennai accessed our company server on 30/11/2025 and installed malware. Rs.18000 worth of proprietary data stolen.
+Data Breach|Unauthorized API access to our payment system occurred on 19/09/2025. Customer card data may have been compromised. Attacker IP tracked to Lucknow.
+Data Breach|A competitor obtained our proprietary software code through a data breach on 08/02/2026. Inside source identified as Kavita Nair at Infosys. Contact: 7890123456.
+Data Breach|I received an email from fake@tempmail.com on 03/10/2025 containing my personal data including Aadhaar number, PAN and bank details — likely from a data breach.
+Data Breach|My company database was accessed without authorization on 14/12/2025. Customer data of 2500 records was exfiltrated. IP address traced to Ahmedabad.
+Data Breach|Government portal with my Aadhaar data was breached on 27/07/2025. I received SMS from 8012345678 with details only the government should have.
+Data Breach|A competitor obtained our proprietary software code through a data breach on 27/07/2025. Inside source identified as Rekha Bhatt at Reliance Industries. Contact: 8765432109.
+Data Breach|My phone was hacked using a zero-day exploit on 19/09/2025. All messages and contacts were accessed. I received notification from suspect@outlook.com about the breach.
+Data Breach|Insider threat detected: employee Dinesh Malhotra at IBM India copied confidential customer data to personal drive on 08/02/2026. HR has been informed.
+Data Breach|My email account fraudster@gmail.com was hacked on 19/09/2025 and all contacts and emails were accessed. Unauthorized login detected from Pune.
+Data Breach|Personal data of our hospital patients was posted on dark web forum on 27/07/2025. This includes names, addresses, medical records. Over Rs.1,10,000 impact.
+Impersonation|A person called me from 9876543210 on 11/06/2025 claiming to be CBI Director and demanded Rs.23000 to resolve a fabricated case against me.
+Impersonation|Someone impersonating TRAI official called from 9876543210 on 27/07/2025 saying my phone will be disconnected for misuse unless I pay Rs.88000.
+Impersonation|Fake Aadhaar enrollment officer visited my area on 08/02/2026 collecting biometrics and Rs.21000 fees illegally. Their ID showed UIDAI but was fake. Phone: 8899001122.
+Impersonation|Fake Aadhaar enrollment officer visited my area on 14/12/2025 collecting biometrics and Rs.3,25,000 fees illegally. Their ID showed UIDAI but was fake. Phone: 7700112233.
+Impersonation|An impersonator is using my doctor Arun Mishra's credentials on Instagram to provide fake medical advice and charge fees since 03/10/2025.
+Impersonation|Someone impersonating TRAI official called from 8765432109 on 27/07/2025 saying my phone will be disconnected for misuse unless I pay Rs.6,00,000.
+Impersonation|Fake CBI officer called me from 9901234567 on 19/09/2025 saying my Aadhaar was used in drug trafficking case. Demanded Rs.67500 to settle the matter.
+Impersonation|An impersonator is using my doctor Arun Mishra's credentials on Telegram to provide fake medical advice and charge fees since 11/06/2025.
+Impersonation|Received email from fake@tempmail.com impersonating Income Tax Department on 19/09/2025 with demand for Rs.45000 tax clearance to avoid arrest.
+Impersonation|Fake RBI governor email from fraudster@gmail.com on 05/04/2026 requested me to transfer Rs.32000 to a regulatory account to unlock frozen funds.
+Impersonation|Rekha Bhatt is impersonating a government officer on ShareChat and collecting fees for fake schemes since 22/01/2026. Contact number: 7890123456.
+Impersonation|Fake Enforcement Directorate officer called from 9123456789 on 08/02/2026 asking me to keep Rs.1,10,000 ready for verification of my accounts.
+Impersonation|An impersonator is using my doctor Sunita Patel's credentials on LinkedIn to provide fake medical advice and charge fees since 14/12/2025.
+Impersonation|An impersonator is using my doctor Rahul Kumar Sharma's credentials on Twitter to provide fake medical advice and charge fees since 03/10/2025.
+Impersonation|Someone impersonating TRAI official called from 8899001122 on 08/02/2026 saying my phone will be disconnected for misuse unless I pay Rs.23000.
+Impersonation|Someone is impersonating our company IBM India online via http://crypto-profit.in/invest and collecting money from customers. Fake site found on 22/01/2026. Losses: Rs.95000.
+Online Harassment|I am receiving unsolicited vulgar images and videos from 8765432109 on Facebook multiple times per day since 03/10/2025. Blocking does not help as they use new accounts.
+Online Harassment|Received threatening calls from 9988776655 every night since 27/07/2025. The caller uses abusive language and threatens physical harm to me and my family.
+Online Harassment|My ex-partner Rajesh Gupta is continuously harassing me on YouTube with abusive messages and sharing my personal photos since 11/06/2025.
+Online Harassment|Received threatening calls from 9901234567 every night since 19/09/2025. The caller uses abusive language and threatens physical harm to me and my family.
+Online Harassment|My ex-partner Suresh Reddy is continuously harassing me on WhatsApp with abusive messages and sharing my personal photos since 30/11/2025.
+Online Harassment|A group of people on WhatsApp are coordinating harassment against me including doxxing my home address. It started on 27/07/2025 after I posted an opinion online.
+Online Harassment|An anonymous account on Snapchat started a hate campaign against me on 03/10/2025 sharing false information about my personal life to my mother.
+Online Harassment|Someone is impersonating me on Instagram since 22/01/2026 using my photo and asking my contacts for money, causing reputational damage.
+Online Harassment|My ex-partner Naresh Pandey is continuously harassing me on Snapchat with abusive messages and sharing my personal photos since 19/09/2025.
+Online Harassment|I have been receiving death threats via Instagram from an account http://crypto-profit.in/invest since 22/01/2026. The person also called me from 9988776655.
+Online Harassment|A person at fake@tempmail.com has been sending me hateful emails threatening to share my private information since 22/01/2026. I want immediate action.
+Online Harassment|A person at fake@tempmail.com has been sending me hateful emails threatening to share my private information since 08/02/2026. I want immediate action.
+Online Harassment|I am being blackmailed on Twitter by someone who claims to have hacked my account on 11/06/2025. They demand I share more personal content or they will expose me.
+Online Harassment|A person at fraudster@gmail.com has been sending me hateful emails threatening to share my private information since 11/06/2025. I want immediate action.
+Online Harassment|I am receiving unsolicited vulgar images and videos from 9988776655 on Facebook multiple times per day since 11/06/2025. Blocking does not help as they use new accounts.
+Online Harassment|I have been receiving death threats via LinkedIn from an account http://crypto-profit.in/invest since 11/06/2025. The person also called me from 7700112233.

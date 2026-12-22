@@ -1,10 +1,8 @@
-"""
-AutoJustice AI NEXUS - FastAPI Application Entry Point
-AI-Driven Digital Forensics & Automated Threat Triage Platform
-"""
+"""Application entry point: startup, middleware, pages and API routers."""
 import logging
 import os
 import sys
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -16,13 +14,17 @@ from fastapi.responses import JSONResponse
 
 sys.path.insert(0, str(Path(__file__).parent))
 
+from sqlalchemy import inspect, text
+
 from database import engine, Base, SessionLocal
 from routers import reports, dashboard
 from routers.auth import router as auth_router, ensure_default_admin
 from routers.cases import router as cases_router
 from routers.digilocker import router as digilocker_router
 from middleware.rate_limiter import RateLimiterMiddleware
-from config import settings
+from config import SECRET_KEY_IS_TEMPORARY, settings
+from routers import digilocker
+from services import category_model, pipeline
 
 # ─── Logging ──────────────────────────────────────────────────────────────────
 logging.basicConfig(
@@ -36,59 +38,44 @@ logger = logging.getLogger(__name__)
 # ─── Application Lifespan ─────────────────────────────────────────────────────
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    logger.info("=" * 60)
-    logger.info(f"  {settings.app_name} v{settings.app_version}")
-    logger.info("  Initializing database schema...")
     Base.metadata.create_all(bind=engine)
+    add_missing_columns()
 
-    # ── Lightweight migrations: add new columns to existing DBs ──────────────────
-    from sqlalchemy import inspect, text
-    _insp = inspect(engine)
-    if _insp.has_table("reports"):
-        _existing = {c["name"] for c in _insp.get_columns("reports")}
-        _new_cols = {
-            # Phase 2 — jurisdiction
-            "detected_state":            "VARCHAR(64)",
-            "detected_district":         "VARCHAR(64)",
-            "detected_jurisdiction":     "VARCHAR(128)",
-            "jurisdiction_confidence":   "FLOAT",
-            "is_forwarded":              "BOOLEAN DEFAULT 0",
-            "forwarded_to_station":      "VARCHAR(128)",
-            "forwarded_to_state":        "VARCHAR(64)",
-            "forwarded_at":              "DATETIME",
-            "forwarded_by":              "VARCHAR(64)",
-            "forwarding_reason":         "TEXT",
-            # Phase 3 — DigiLocker identity verification
-            "digilocker_dob":            "VARCHAR(20)",
-            "digilocker_gender":         "VARCHAR(10)",
-            "digilocker_aadhaar_suffix": "VARCHAR(10)",
-            "digilocker_method":         "VARCHAR(50)",
-            "citizen_verification_id":   "VARCHAR(36)",
-            # Phase 4 — Officer dashboard management
-            "is_priority":               "BOOLEAN DEFAULT FALSE",
-        }
-        with engine.begin() as conn:
-            for col, ddl in _new_cols.items():
-                if col not in _existing:
-                    try:
-                        conn.execute(text(f"ALTER TABLE reports ADD COLUMN {col} {ddl}"))
-                        logger.info(f"  migrated: added reports.{col}")
-                    except Exception as e:
-                        logger.warning(f"  migration skip {col}: {e}")
-
-    # Create default admin account if no officers exist
     db = SessionLocal()
     try:
         ensure_default_admin(db)
     finally:
         db.close()
 
-    logger.info("  Database ready.")
-    logger.info(f"  Station: {settings.station_name}")
-    logger.info(f"  Rate limiting: {'enabled' if settings.rate_limit_enabled else 'disabled'}")
-    logger.info("=" * 60)
+    if SECRET_KEY_IS_TEMPORARY:
+        logger.warning("SECRET_KEY is not set. Using a temporary key; officers must sign in again after every restart.")
+    if settings.debug:
+        logger.warning("DEBUG is on. Do not use this setting on a public server.")
+    # Load the classifier and finish interrupted work without delaying startup.
+    threading.Thread(target=_warm_start, name="warm-start", daemon=True).start()
+    logger.info("%s ready", settings.app_name)
     yield
-    logger.info("AutoJustice AI NEXUS shutting down.")
+
+
+def _warm_start() -> None:
+    category_model.warm_up()
+    resumed = pipeline.resume_interrupted()
+    if resumed:
+        logger.info("Resumed %d interrupted complaint(s)", resumed)
+
+
+def add_missing_columns() -> None:
+    """Add columns introduced since the database was created (SQLite and PostgreSQL)."""
+    inspector = inspect(engine)
+    for table in Base.metadata.sorted_tables:
+        existing = {c["name"] for c in inspector.get_columns(table.name)}
+        for column in table.columns:
+            if column.name in existing:
+                continue
+            kind = column.type.compile(dialect=engine.dialect)
+            with engine.begin() as connection:
+                connection.execute(text(f"ALTER TABLE {table.name} ADD COLUMN {column.name} {kind}"))
+            logger.info("Added column %s.%s", table.name, column.name)
 
 
 # ─── FastAPI App ──────────────────────────────────────────────────────────────
@@ -97,11 +84,9 @@ async def lifespan(app: FastAPI):
 _docs_enabled = settings.expose_docs or settings.debug
 
 app = FastAPI(
-    title="AutoJustice AI NEXUS",
+    title=settings.app_name,
     description=(
-        "AI-Driven Digital Forensics & Automated Threat Triage Platform for Law Enforcement. "
-        "Powered by Google Gemini + Tesseract OCR. "
-        "Section 65B | BNS 2023 | DPDP Act 2023 Compliant."
+        "Cybercrime complaint intake, evidence handling and case management."
     ),
     version=settings.app_version,
     lifespan=lifespan,
@@ -130,20 +115,29 @@ app.add_middleware(
 # ─── Static Files & Templates ─────────────────────────────────────────────────
 BACKEND_DIR = Path(__file__).parent
 STATIC_DIR = BACKEND_DIR / "static"
-STATIC_DIR.mkdir(exist_ok=True)
-(STATIC_DIR / "css").mkdir(exist_ok=True)
-(STATIC_DIR / "js").mkdir(exist_ok=True)
 
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
+CONTENT_POLICY = "; ".join((
+    "default-src 'self'", "script-src 'self' 'unsafe-inline'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:",
+    "connect-src 'self'", "frame-src 'self' blob:", "object-src 'none'", "base-uri 'self'", "form-action 'self'"))
+
+
 @app.middleware("http")
-async def no_cache_js_css(request, call_next):
+async def response_headers(request: Request, call_next):
     response = await call_next(request)
-    if request.url.path.startswith("/static/js/") or request.url.path.startswith("/static/css/"):
-        response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
-        response.headers["Pragma"] = "no-cache"
-        response.headers["Expires"] = "0"
+    headers = response.headers
+    headers.setdefault("X-Content-Type-Options", "nosniff")
+    headers.setdefault("Referrer-Policy", "same-origin")
+    if not (_docs_enabled and request.url.path.startswith("/api/docs")):
+        headers.setdefault("Content-Security-Policy", CONTENT_POLICY)
+    if request.url.path.startswith("/api/"):
+        headers.setdefault("Cache-Control", "no-store")
+    elif request.url.path.startswith("/static/"):
+        headers["Cache-Control"] = "no-cache"      # revalidate, so updates show at once
     return response
+
+
 templates = Jinja2Templates(directory=str(BACKEND_DIR / "templates"))
 
 # ─── API Routers ──────────────────────────────────────────────────────────────
@@ -155,13 +149,24 @@ app.include_router(digilocker_router, prefix="/api/digilocker", tags=["DigiLocke
 
 
 # ─── Frontend Routes ──────────────────────────────────────────────────────────
+def page_context(page: str, **extra) -> dict:
+    return {"page": page, "station_name": settings.station_name, "station_address": settings.station_address, **extra}
+
+
 @app.get("/", include_in_schema=False)
+async def home(request: Request):
+    """Public front page."""
+    return templates.TemplateResponse(request=request, name="home.html", context=page_context("home"))
+
+
+@app.get("/file", include_in_schema=False)
 async def citizen_portal(request: Request):
     """Citizen evidence submission portal."""
     return templates.TemplateResponse(
         request=request,
         name="citizen_portal.html",
-        context={"station_name": settings.station_name},
+        context=page_context("file", digilocker=digilocker.available(), sms=settings.sms_enabled or settings.debug,
+                             max_mb=settings.max_upload_size_mb, max_files=settings.max_files_per_report),
     )
 
 
@@ -182,7 +187,7 @@ async def track_case(request: Request, case_number: str = ""):
     return templates.TemplateResponse(
         request=request,
         name="case_tracking.html",
-        context={"case_number": case_number, "station_name": settings.station_name},
+        context=page_context("track", case_number=case_number),
     )
 
 
@@ -225,52 +230,11 @@ async def health_check():
     }
 
 
-# ─── AI Diagnostic (temporary) ────────────────────────────────────────────────
-# Reports the true state of the Gemini integration and performs a live probe so
-# silent fallbacks can be diagnosed without digging through container logs.
-# Does NOT expose the API key. Remove once the Gemini path is confirmed healthy.
-@app.get("/api/health/ai", tags=["System"])
-async def ai_health_check():
-    key = settings.gemini_api_key or ""
-    result = {
-        "gemini_key_present": bool(key),
-        "gemini_key_len": len(key),
-        "gemini_key_prefix": (key[:6] + "…") if key else None,
-        "configured_model": settings.gemini_model,
-        "sdk_import": None,
-        "probe_ok": False,
-        "probe_error": None,
-        "probe_text": None,
-    }
-    try:
-        from google import genai as _genai
-        from google.genai import types as _gtypes
-        result["sdk_import"] = "ok"
-    except Exception as e:
-        result["sdk_import"] = f"FAILED: {type(e).__name__}: {e}"
-        return result
-    if not key:
-        result["probe_error"] = "No GEMINI_API_KEY set"
-        return result
-    try:
-        _client = _genai.Client(api_key=key)
-        _resp = _client.models.generate_content(
-            model=settings.gemini_model,
-            contents="Reply with the single word: OK",
-            config=_gtypes.GenerateContentConfig(max_output_tokens=5, temperature=0.0),
-        )
-        result["probe_ok"] = True
-        result["probe_text"] = (getattr(_resp, "text", "") or "").strip()[:50]
-    except Exception as e:
-        result["probe_error"] = f"{type(e).__name__}: {str(e)[:400]}"
-    return result
-
-
 # ─── Global Error Handler ─────────────────────────────────────────────────────
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
-    logger.error(f"Unhandled exception on {request.url}: {exc}", exc_info=True)
+    logger.error("Unhandled error on %s %s", request.method, request.url.path, exc_info=exc)
     return JSONResponse(
         status_code=500,
-        content={"error": "Internal server error. Please contact system administrator."},
+        content={"detail": "Something went wrong. Please try again."},
     )

@@ -1,13 +1,8 @@
 """
-AutoJustice AI NEXUS - Reporter Trust & Reputation Scoring Service
-Tracks reporter submission history to detect serial false-reporters and
-reward genuine reporters with a higher trust multiplier.
+Reporter history.
 
-Trust Score = weighted combination of:
-  - Historical accuracy (genuine vs fake ratio)
-  - Submission frequency (spam patterns)
-  - Report quality (detail level, FIR generated)
-  - Account age / first-time reporter penalty
+Standing depends only on decisions made by officers. Automated results are never
+held against a complainant, because an incomplete complaint is not a false one.
 """
 import logging
 from datetime import datetime, timedelta
@@ -17,12 +12,12 @@ from models.db_models import ReporterProfile, Report
 
 logger = logging.getLogger(__name__)
 
+NEUTRAL_TRUST = 0.70
+PRIOR_WEIGHT = 3
+BLOCK_AFTER = 5
+
 
 class ReporterTrustService:
-    """
-    Computes and updates reporter trust scores based on submission history.
-    Integrates with fake detection to adjust the authenticity threshold.
-    """
 
     def get_or_create_profile(
         self,
@@ -64,7 +59,6 @@ class ReporterTrustService:
             )
             db.add(profile)
             db.flush()
-            logger.info(f"New reporter profile created: phone={phone}, email={email}")
 
         return profile
 
@@ -75,10 +69,10 @@ class ReporterTrustService:
         Blocked reporters return 0.0.
         """
         if not profile:
-            return 0.70  # Unknown reporter — neutral trust
+            return NEUTRAL_TRUST
         if profile.is_blocked:
             return 0.0
-        return profile.trust_score
+        return profile.trust_score if profile.trust_score is not None else NEUTRAL_TRUST
 
     def record_submission(
         self,
@@ -98,85 +92,36 @@ class ReporterTrustService:
         # Link report to profile (done in reports router via FK)
         db.flush()
 
-    def update_after_analysis(
-        self,
-        db: Session,
-        profile: Optional[ReporterProfile],
-        is_genuine: bool,
-        risk_level: str,
-        fir_generated: bool,
-    ) -> float:
-        """
-        Update trust score based on the AI analysis result for the latest submission.
-        Called after triage and fake detection are complete.
-        Returns the updated trust score.
-        """
+    def record_analysis(self, db: Session, profile: Optional[ReporterProfile], risk_level: str) -> float:
+        """Note the outcome of automated triage. This never lowers a reporter's standing."""
         if not profile:
-            return 0.70
+            return NEUTRAL_TRUST
+        if risk_level == "HIGH":
+            profile.high_risk_count = (profile.high_risk_count or 0) + 1
+        db.flush()
+        return self.get_trust_score(profile)
 
-        if is_genuine:
+    def record_officer_decision(self, db: Session, profile: Optional[ReporterProfile], genuine: bool, previous: Optional[bool] = None) -> None:
+        """
+        Apply an officer's finding that a complaint was genuine or false.
+        `previous` is the officer's earlier finding on the same case, which is undone first.
+        """
+        if not profile or previous is genuine:
+            return
+        if previous is True:
+            profile.genuine_count = max((profile.genuine_count or 0) - 1, 0)
+        elif previous is False:
+            profile.fake_flagged_count = max((profile.fake_flagged_count or 0) - 1, 0)
+        if genuine:
             profile.genuine_count = (profile.genuine_count or 0) + 1
         else:
             profile.fake_flagged_count = (profile.fake_flagged_count or 0) + 1
+        profile.trust_score = self._compute_trust_score(profile)
 
-        if risk_level == "HIGH":
-            profile.high_risk_count = (profile.high_risk_count or 0) + 1
-
-        if fir_generated:
-            profile.fir_generated_count = (profile.fir_generated_count or 0) + 1
-
-        # Recalculate trust score
-        new_score = self._compute_trust_score(profile)
-        profile.trust_score = new_score
-
-        # Auto-block persistent fake reporters (>3 fake reports, < 20% genuine rate)
-        from config import settings
-        total = profile.total_submissions or 1
-        fake_rate = (profile.fake_flagged_count or 0) / total
-        if (profile.fake_flagged_count or 0) >= 5 and fake_rate > 0.60:
-            profile.is_blocked = True
-            profile.block_reason = (
-                f"Auto-blocked: {profile.fake_flagged_count} fake reports out of "
-                f"{total} total submissions ({fake_rate:.0%} fake rate)"
-            )
-            logger.warning(
-                f"Reporter {profile.id} auto-blocked: "
-                f"{profile.fake_flagged_count}/{total} fake submissions"
-            )
-
+        false_reports, decided = profile.fake_flagged_count or 0, (profile.fake_flagged_count or 0) + (profile.genuine_count or 0)
+        profile.is_blocked = false_reports >= BLOCK_AFTER and false_reports / decided > 0.6
+        profile.block_reason = f"{false_reports} of {decided} reviewed complaints were found false by officers" if profile.is_blocked else None
         db.flush()
-        return new_score
-
-    def apply_trust_modifier(
-        self,
-        authenticity_score: float,
-        trust_score: float,
-    ) -> float:
-        """
-        Combine fake-detection authenticity score with reporter trust score.
-        Trusted reporters get a slight boost; untrusted reporters get penalized.
-
-        Formula:
-          - Trust > 0.85: +8% boost
-          - Trust 0.65–0.85: neutral
-          - Trust 0.40–0.65: -10% penalty
-          - Trust < 0.40: -20% penalty
-          - Trust = 0 (blocked): cap at 0.10
-        """
-        if trust_score == 0.0:
-            return min(authenticity_score, 0.10)  # Blocked reporter
-
-        if trust_score >= 0.85:
-            modifier = 1.08
-        elif trust_score >= 0.65:
-            modifier = 1.00
-        elif trust_score >= 0.40:
-            modifier = 0.90
-        else:
-            modifier = 0.80
-
-        adjusted = authenticity_score * modifier
-        return round(min(max(adjusted, 0.0), 1.0), 3)
 
     def check_submission_frequency(
         self,
@@ -214,60 +159,11 @@ class ReporterTrustService:
 
     # ─── Private Helpers ─────────────────────────────────────────────────────
 
-    def _compute_trust_score(self, profile: ReporterProfile) -> float:
-        """
-        Compute a new trust score from scratch based on profile history.
-
-        Components:
-          1. Accuracy ratio (genuine / total submissions)  — 50% weight
-          2. FIR generation ratio (firs / genuine)         — 25% weight
-          3. HIGH risk ratio (serious cases)               — 15% weight
-          4. Longevity bonus (>5 genuine reports)          — 10% weight
-        """
-        from config import settings
-
-        total = max(profile.total_submissions or 0, 1)
-        genuine = profile.genuine_count or 0
-        fake = profile.fake_flagged_count or 0
-        firs = profile.fir_generated_count or 0
-        high_risk = profile.high_risk_count or 0
-
-        # Component 1: Accuracy (how many submissions were genuine)
-        accuracy = genuine / total
-        accuracy_score = accuracy  # 0-1
-
-        # Component 2: FIR quality (of genuine reports, how many were serious enough for FIR)
-        fir_quality = firs / max(genuine, 1)
-        fir_score = min(fir_quality * 1.5, 1.0)  # Cap at 1.0, slight boost
-
-        # Component 3: Serious cases ratio
-        serious_ratio = high_risk / total
-        serious_score = min(serious_ratio * 2, 1.0)  # Cap at 1.0
-
-        # Component 4: Longevity bonus (reward reporters with history)
-        if genuine >= 10:
-            longevity_score = 1.0
-        elif genuine >= 5:
-            longevity_score = 0.75
-        elif genuine >= 3:
-            longevity_score = 0.50
-        else:
-            longevity_score = 0.25  # New/unproven reporter
-
-        # Weighted combination
-        trust = (
-            accuracy_score * 0.50 +
-            fir_score * 0.25 +
-            serious_score * 0.15 +
-            longevity_score * 0.10
-        )
-
-        # Hard penalty for high fake count
-        if fake >= 3:
-            penalty = min((fake - 2) * 0.10, 0.40)
-            trust = max(trust - penalty, 0.05)
-
-        return round(min(max(trust, 0.0), 1.0), 3)
+    @staticmethod
+    def _compute_trust_score(profile: ReporterProfile) -> float:
+        """Share of officer-reviewed complaints found genuine, starting from a neutral prior."""
+        genuine, false_reports = profile.genuine_count or 0, profile.fake_flagged_count or 0
+        return round((genuine + NEUTRAL_TRUST * PRIOR_WEIGHT) / (genuine + false_reports + PRIOR_WEIGHT), 3)
 
     @staticmethod
     def _clean_phone(phone: Optional[str]) -> Optional[str]:

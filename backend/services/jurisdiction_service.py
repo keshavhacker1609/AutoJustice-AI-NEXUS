@@ -1,15 +1,6 @@
 """
-AutoJustice AI NEXUS — Phase 2: Jurisdiction Detection & Inter-State Case Forwarding
-Detects the correct police jurisdiction from the incident location + description,
-and supports forwarding cases outside the host station's jurisdiction to the
-appropriate state cyber cell.
-
-Strategy:
-  1. Parse `incident_location` and `incident_description` for state / UT / major city names.
-  2. Compare detected state with the host station's configured `station_state`.
-  3. If different, flag for forwarding. Officer confirms before record is marked forwarded.
-
-Gracefully falls back to the host station when no location is detected.
+Jurisdiction: suggests which state a complaint belongs to from the stated location,
+address and narrative. An officer confirms before anything is transferred.
 """
 from __future__ import annotations
 
@@ -66,6 +57,8 @@ STATE_DATA = {
     "Lakshadweep":       ["lakshadweep", "kavaratti"],
 }
 
+AMBIGUOUS_IN_TEXT = {"sagar", "salem", "mandi", "puri", "gaya", "surat", "durg", "leh", "diu", "solan", "erode", "ncr", "thane", "kota", "tura", "korba"}
+
 # Each state's designated cyber crime cell contact (used for forwarding letter)
 STATE_CYBER_CELL = {
     state: f"{state} State Cyber Crime Cell"
@@ -108,15 +101,9 @@ class JurisdictionService:
         Run detection. Location is weighted highest; description/address are
         fallback signals.
         """
-        # Assemble search corpus — location first (3x weight), then address,
-        # then description (1x weight).
-        corpus_parts = []
-        if incident_location:
-            corpus_parts.append((incident_location * 3, 3.0))    # weight marker
-        if complainant_address:
-            corpus_parts.append((complainant_address, 2.0))
-        if incident_description:
-            corpus_parts.append((incident_description, 1.0))
+        # The stated location decides; the address and narrative are weaker hints.
+        corpus_parts = [(text, weight) for text, weight in (
+            (incident_location, 6.0), (complainant_address, 2.0), (incident_description, 1.0)) if text and text.strip()]
 
         if not corpus_parts:
             return JurisdictionResult(
@@ -133,6 +120,9 @@ class JurisdictionService:
         for text, weight in corpus_parts:
             for state, pat in self._patterns.items():
                 hits = pat.findall(text)
+                if weight == 1.0:
+                    # In running text these are more often names or ordinary words than places.
+                    hits = [h for h in hits if h.lower() not in AMBIGUOUS_IN_TEXT]
                 if hits:
                     scores[state] = scores.get(state, 0.0) + weight * len(hits)
                     matched.setdefault(state, []).extend([h.lower() for h in hits])
@@ -143,9 +133,9 @@ class JurisdictionService:
                 detected_state=settings.station_state,
                 detected_district=settings.station_district,
                 jurisdiction_name=settings.station_name,
-                confidence=0.20,
+                confidence=0.0,
                 requires_forwarding=False,
-                reason="No state keyword matched — defaulting to host station jurisdiction.",
+                reason="No place identified; kept with this station.",
                 matched_keywords=[],
             )
 
@@ -166,7 +156,7 @@ class JurisdictionService:
         host_state = (settings.station_state or "").strip().lower()
         requires_forwarding = bool(
             top_state.lower() != host_state
-            and confidence >= 0.55
+            and confidence >= 0.70
         )
 
         jurisdiction_name = (
@@ -174,15 +164,8 @@ class JurisdictionService:
             else settings.station_name
         )
 
-        reason = (
-            f"Detected state '{top_state}' (score={top_score:.1f}, "
-            f"keywords={kws[:3]}). "
-            + (
-                f"Outside host jurisdiction '{settings.station_state}' — forwarding recommended."
-                if requires_forwarding
-                else "Within host jurisdiction."
-            )
-        )
+        reason = f"Location indicates {top_state}" + (
+            f", outside {settings.station_state}; consider transfer." if requires_forwarding else ".")
 
         return JurisdictionResult(
             detected_state=top_state,

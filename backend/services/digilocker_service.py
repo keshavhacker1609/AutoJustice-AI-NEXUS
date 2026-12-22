@@ -1,5 +1,5 @@
 """
-AutoJustice AI NEXUS — DigiLocker OAuth 2.0 Identity Verification Service
+AutoJustice Nexus — DigiLocker OAuth 2.0 Identity Verification Service
 Integrates with India's official DigiLocker API (MeitY) for citizen authentication.
 
 Real OAuth 2.0 flow with PKCE (Proof Key for Code Exchange).
@@ -10,7 +10,7 @@ To use real DigiLocker:
   Register at: https://partners.digitallocker.gov.in/
   Add DIGILOCKER_CLIENT_ID and DIGILOCKER_CLIENT_SECRET to .env
 
-Demo mode (no credentials): returns mock verified profile.
+Demo mode (no credentials, DEBUG only): returns a simulated profile that is never treated as verified.
 """
 import hashlib
 import logging
@@ -160,7 +160,7 @@ class DigiLockerService:
                 token_resp.raise_for_status()
                 token_data = token_resp.json()
         except httpx.HTTPStatusError as e:
-            logger.error(f"DigiLocker token exchange failed: {e.response.text}")
+            logger.error(f"DigiLocker token exchange failed: {e.response.status_code}")
             raise ValueError(f"DigiLocker authentication failed: {e.response.status_code}")
         except Exception as e:
             logger.error(f"DigiLocker token exchange error: {e}")
@@ -237,21 +237,12 @@ class DigiLockerService:
         Save verification record to the database.
         Returns the session_token for use in subsequent requests.
         """
-        from models.db_models import CitizenVerification, ReporterProfile
+        from models.db_models import CitizenVerification
 
         session_token = secrets.token_urlsafe(48)
         expires_at    = datetime.utcnow() + timedelta(hours=SESSION_TTL_HOURS)
 
-        # Try to link to existing ReporterProfile by Aadhaar suffix
-        # (best-effort — no personal data stored beyond last 4 digits)
-        reporter_profile_id = None
         aadhaar_suffix = profile.get("aadhaar_suffix", "")
-        if aadhaar_suffix:
-            existing = db.query(ReporterProfile).filter(
-                ReporterProfile.phone == f"AADHAAR_{aadhaar_suffix}"
-            ).first()
-            if existing:
-                reporter_profile_id = existing.id
 
         verification = CitizenVerification(
             session_token       = session_token,
@@ -268,7 +259,6 @@ class DigiLockerService:
             ip_address          = ip_address,
             user_agent          = user_agent[:500] if user_agent else "",
             expires_at          = expires_at,
-            reporter_profile_id = reporter_profile_id,
         )
         db.add(verification)
         db.commit()
@@ -276,7 +266,7 @@ class DigiLockerService:
 
         logger.info(
             f"DigiLocker verification saved | id={verification.id} "
-            f"| demo={is_demo} | name={profile.get('name')} | ip={ip_address}"
+            f"| demo={is_demo}"
         )
         return session_token
 
@@ -300,7 +290,6 @@ class DigiLockerService:
         if datetime.utcnow() > verification.expires_at:
             verification.is_expired = True
             db.commit()
-            logger.info(f"DigiLocker session expired: {session_token[:16]}...")
             return None
 
         if verification.is_expired:
@@ -316,7 +305,8 @@ class DigiLockerService:
             "digilocker_id":       verification.digilocker_id,
             "verification_method": verification.verification_method,
             "verification_time":   verification.created_at.isoformat(),
-            "is_demo":             verification.is_demo,
+            "is_demo":             bool(verification.is_demo),
+            "is_used":             bool(verification.is_used),
             "verified":            True,
             "session_token":       session_token,
         }

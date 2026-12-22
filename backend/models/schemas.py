@@ -1,9 +1,21 @@
 """
-AutoJustice AI NEXUS - Pydantic Request/Response Schemas
+AutoJustice Nexus - Pydantic Request/Response Schemas
 """
-from typing import Optional, List, Dict, Any
-from datetime import datetime
-from pydantic import BaseModel, Field
+from datetime import datetime, timezone
+from typing import Annotated, Any, Dict, List, Optional
+
+from pydantic import BaseModel, Field, PlainSerializer
+
+
+def _utc_iso(value: datetime) -> str:
+    """Stored timestamps are naive UTC; mark them so browsers convert correctly."""
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.isoformat().replace("+00:00", "Z")
+
+
+UtcDatetime = Annotated[datetime, PlainSerializer(_utc_iso, return_type=str)]
+STATUSES = ("PENDING", "PROCESSING", "TRIAGED", "COMPLAINT_REGISTERED", "UNDER_INVESTIGATION", "CLOSED", "ARCHIVED")
 
 
 # ─── Authentication Schemas ───────────────────────────────────────────────────
@@ -22,16 +34,21 @@ class Token(BaseModel):
     badge_number: Optional[str] = None
 
 
+class PasswordChange(BaseModel):
+    current_password: str
+    new_password: str = Field(..., min_length=10, max_length=72)
+
+
 class OfficerCreate(BaseModel):
-    username: str = Field(..., min_length=3, max_length=50)
+    username: str = Field(..., min_length=3, max_length=50, pattern=r"^[A-Za-z0-9_.-]+$")
     full_name: str = Field(..., min_length=2, max_length=255)
-    password: str = Field(..., min_length=8)
+    password: str = Field(..., min_length=10, max_length=72)
     badge_number: Optional[str] = None
     email: Optional[str] = None
     rank: Optional[str] = None
     department: Optional[str] = None
     phone: Optional[str] = None
-    role: str = Field(default="officer")
+    role: str = Field(default="officer", pattern="^(admin|officer|read_only)$")
 
 
 class OfficerResponse(BaseModel):
@@ -44,24 +61,13 @@ class OfficerResponse(BaseModel):
     department: Optional[str]
     role: str
     is_active: bool
-    last_login: Optional[datetime]
-    created_at: datetime
+    last_login: Optional[UtcDatetime]
+    created_at: UtcDatetime
 
-    class Config:
-        from_attributes = True
+    model_config = {"from_attributes": True}
 
 
 # ─── Report Submission ────────────────────────────────────────────────────────
-
-class ReportCreate(BaseModel):
-    complainant_name: str = Field(..., min_length=2, max_length=255)
-    complainant_phone: Optional[str] = Field(None, max_length=20)
-    complainant_email: Optional[str] = Field(None)
-    complainant_address: Optional[str] = None
-    incident_description: str = Field(..., min_length=20)
-    incident_date: Optional[str] = None
-    incident_location: Optional[str] = None
-
 
 class EvidenceFileResponse(BaseModel):
     id: str
@@ -71,7 +77,7 @@ class EvidenceFileResponse(BaseModel):
     sha256_hash: str
     ocr_text: Optional[str]
     ocr_confidence: Optional[float]
-    uploaded_at: datetime
+    uploaded_at: UtcDatetime
     is_tampered: bool
     tamper_score: Optional[float]
     tamper_flags: Optional[List[str]]
@@ -80,16 +86,7 @@ class EvidenceFileResponse(BaseModel):
     ela_analysis: Optional[Dict[str, Any]] = None
     exif_data: Optional[Dict[str, Any]] = None
 
-    class Config:
-        from_attributes = True
-
-
-class ForensicsResult(BaseModel):
-    tamper_score: float
-    is_tampered: bool
-    flags: List[str]
-    summary: str
-    ela_stats: Optional[Dict[str, Any]] = None
+    model_config = {"from_attributes": True}
 
 
 # ─── Report Response (Full Detail) ───────────────────────────────────────────
@@ -97,7 +94,7 @@ class ForensicsResult(BaseModel):
 class ReportResponse(BaseModel):
     id: str
     case_number: str
-    created_at: datetime
+    created_at: UtcDatetime
     status: str
 
     complainant_name: str
@@ -134,14 +131,47 @@ class ReportResponse(BaseModel):
     content_hash: Optional[str]
     fir_path: Optional[str]
     fir_hash: Optional[str]
-    fir_generated_at: Optional[datetime]
+    fir_generated_at: Optional[UtcDatetime]
     assigned_officer: Optional[str]
+    assigned_officer_id: Optional[str] = None
     submission_ip: Optional[str]
+
+    is_priority: Optional[bool] = False
+    officer_finding: Optional[str] = None
+    closure_reason: Optional[str] = None
+    detected_state: Optional[str] = None
+    detected_district: Optional[str] = None
+    is_forwarded: Optional[bool] = False
+    forwarded_to_station: Optional[str] = None
+    updated_at: Optional[UtcDatetime] = None
 
     evidence_files: List[EvidenceFileResponse] = []
 
-    class Config:
-        from_attributes = True
+    model_config = {"from_attributes": True}
+
+
+class SubmissionReceipt(BaseModel):
+    """What the complainant gets back. Contains no internal assessment."""
+    id: str
+    case_number: str
+    created_at: UtcDatetime
+    status: str
+    content_hash: str
+    files_accepted: List[str]
+    files_rejected: List[str]
+    access_token: str
+
+
+class PublicCaseStatus(BaseModel):
+    """Visible to anyone holding the case number, so it carries no personal data."""
+    case_number: str
+    created_at: UtcDatetime
+    updated_at: Optional[UtcDatetime] = None
+    status: str
+    station: str
+    officer_assigned: bool
+    evidence_count: int
+    public_notes: List[Dict[str, Any]] = []
 
 
 # ─── Report List (Compact) ────────────────────────────────────────────────────
@@ -149,7 +179,7 @@ class ReportResponse(BaseModel):
 class ReportListItem(BaseModel):
     id: str
     case_number: str
-    created_at: datetime
+    created_at: UtcDatetime
     status: str
     complainant_name: str
     risk_level: Optional[str]
@@ -162,10 +192,13 @@ class ReportListItem(BaseModel):
     reporter_trust_score: Optional[float]
     assigned_officer: Optional[str]
     evidence_count: int = 0
+    crime_subcategory: Optional[str] = None
+    fake_flags: Optional[List[str]] = None
+    is_priority: Optional[bool] = False
+    has_report: bool = False
     digilocker_verified: bool = False
 
-    class Config:
-        from_attributes = True
+    model_config = {"from_attributes": True}
 
 
 # ─── Case Management Schemas ──────────────────────────────────────────────────
@@ -176,12 +209,12 @@ class CaseAssignRequest(BaseModel):
 
 
 class CaseStatusUpdateRequest(BaseModel):
-    status: str = Field(..., pattern="^(PENDING|PROCESSING|TRIAGED|FIR_GENERATED|UNDER_INVESTIGATION|CLOSED|ARCHIVED)$")
+    status: str = Field(..., pattern="^(TRIAGED|COMPLAINT_REGISTERED|UNDER_INVESTIGATION|CLOSED)$")
     reason: Optional[str] = None
 
 
 class CaseNoteCreate(BaseModel):
-    note_text: str = Field(..., min_length=5, max_length=5000)
+    note_text: str = Field(..., min_length=2, max_length=5000)
     is_internal: bool = True
 
 
@@ -189,13 +222,12 @@ class CaseNoteResponse(BaseModel):
     id: str
     report_id: str
     officer_id: str
-    created_at: datetime
+    created_at: UtcDatetime
     note_text: str
     is_internal: bool
     officer_name: Optional[str] = None
 
-    class Config:
-        from_attributes = True
+    model_config = {"from_attributes": True}
 
 
 class CaseSearchRequest(BaseModel):
@@ -253,21 +285,3 @@ class FakeDetectionResult(BaseModel):
     flags: List[str]
     recommendation: str  # GENUINE / REVIEW / REJECT
     details: Dict[str, Any]
-
-
-# ─── Reporter Trust ───────────────────────────────────────────────────────────
-
-class ReporterProfileResponse(BaseModel):
-    id: str
-    phone: Optional[str]
-    email: Optional[str]
-    total_submissions: int
-    genuine_count: int
-    fake_flagged_count: int
-    high_risk_count: int
-    trust_score: float
-    is_blocked: bool
-    last_seen: datetime
-
-    class Config:
-        from_attributes = True

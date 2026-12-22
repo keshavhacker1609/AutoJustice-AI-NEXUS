@@ -1,109 +1,75 @@
 """
-AutoJustice AI NEXUS - IP-Based Rate Limiter Middleware
-Prevents submission spam and API abuse.
-Uses in-memory sliding window (use Redis in production for multi-process).
+Per-IP sliding-window limits on endpoints that can be abused.
+State is in memory, so run one worker or put a shared limiter in front.
 """
+import threading
 import time
-import logging
-from collections import defaultdict, deque
-from typing import Dict, Deque
+from collections import deque
+from typing import Deque, Dict, Tuple
 
-from fastapi import Request, Response
+from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
 
 from config import settings
 
-logger = logging.getLogger(__name__)
+# (method, path prefix) -> (bucket, maximum, window seconds)
+RULES = [
+    ("POST", "/api/reports/submit", "submit", settings.rate_limit_submissions_per_hour, settings.rate_limit_window_seconds),
+    ("POST", "/api/auth/login", "login", 10, 900),
+    ("POST", "/api/auth/change-password", "login", 10, 900),
+    ("POST", "/api/auth/send-otp", "send_otp", 6, 900),
+    ("POST", "/api/auth/verify-otp", "verify_otp", 15, 900),
+    ("POST", "/api/reports/validate-evidence", "validate", 60, 900),
+    ("GET", "/api/reports/track/", "track", 40, 300),       # case numbers must not be enumerable
+]
+
+
+def client_ip(request: Request) -> str:
+    """
+    Address of the client. X-Forwarded-For is honoured only when TRUST_PROXY is
+    set, because a direct client can put anything in it.
+    """
+    if settings.trust_proxy:
+        forwarded = request.headers.get("X-Forwarded-For", "")
+        if forwarded:
+            return forwarded.split(",")[0].strip()[:45]
+    return request.client.host if request.client else "unknown"
 
 
 class RateLimiterMiddleware(BaseHTTPMiddleware):
-    """
-    Sliding window rate limiter for the submission endpoint.
-    Rate-limited paths: POST /api/reports/submit
-
-    Limits:
-      - Max N submissions per IP per window (configurable in settings)
-      - Logs suspicious patterns for forensic review
-    """
-
-    # Protected endpoints and their per-window limits
-    RATE_LIMITED_PATHS: Dict[str, tuple] = {
-        "/api/reports/submit": ("submissions", 5),    # 5 per hour
-        "/api/auth/login": ("login_attempts", 10),    # 10 per 15 min
-    }
-
-    # Window durations in seconds per endpoint type
-    WINDOW_DURATIONS: Dict[str, int] = {
-        "submissions": 3600,     # 1 hour
-        "login_attempts": 900,   # 15 minutes
-    }
-
     def __init__(self, app):
         super().__init__(app)
-        # {ip: {bucket: deque of timestamps}}
-        self._windows: Dict[str, Dict[str, Deque[float]]] = defaultdict(
-            lambda: defaultdict(deque)
-        )
+        self._hits: Dict[Tuple[str, str], Deque[float]] = {}
+        self._lock = threading.Lock()
+        self._last_sweep = time.time()
 
-    async def dispatch(self, request: Request, call_next) -> Response:
+    async def dispatch(self, request: Request, call_next):
         if not settings.rate_limit_enabled:
             return await call_next(request)
-
-        # Only rate-limit POST methods on specific paths
-        if request.method != "POST":
+        rule = next((r for r in RULES if r[0] == request.method and request.url.path.startswith(r[1])), None)
+        if not rule:
             return await call_next(request)
 
-        path = request.url.path
-        if path not in self.RATE_LIMITED_PATHS:
-            return await call_next(request)
-
-        ip = self._get_client_ip(request)
-        bucket, max_requests = self.RATE_LIMITED_PATHS[path]
-        window_seconds = self.WINDOW_DURATIONS.get(bucket, 3600)
-
-        # Sliding window check
+        _, _, bucket, maximum, window = rule
         now = time.time()
-        window = self._windows[ip][bucket]
+        with self._lock:
+            self._sweep(now)
+            hits = self._hits.setdefault((client_ip(request), bucket), deque())
+            while hits and hits[0] <= now - window:
+                hits.popleft()
+            if len(hits) >= maximum:
+                wait = int(hits[0] + window - now) + 1
+                minutes = max(1, round(wait / 60))
+                return JSONResponse(
+                    {"detail": f"Too many attempts. Please try again in {minutes} minute{'s' if minutes != 1 else ''}."},
+                    status_code=429, headers={"Retry-After": str(wait)})
+            hits.append(now)
+        return await call_next(request)
 
-        # Remove expired timestamps
-        cutoff = now - window_seconds
-        while window and window[0] < cutoff:
-            window.popleft()
-
-        if len(window) >= max_requests:
-            wait_secs = int(window[0] + window_seconds - now) + 1
-            logger.warning(
-                f"Rate limit exceeded: IP={ip} path={path} "
-                f"bucket={bucket} count={len(window)}/{max_requests}"
-            )
-            return JSONResponse(
-                status_code=429,
-                content={
-                    "error": "Too many requests. Please wait before submitting again.",
-                    "retry_after_seconds": wait_secs,
-                    "limit": max_requests,
-                    "window_seconds": window_seconds,
-                },
-                headers={
-                    "Retry-After": str(wait_secs),
-                    "X-RateLimit-Limit": str(max_requests),
-                    "X-RateLimit-Remaining": "0",
-                    "X-RateLimit-Reset": str(int(window[0] + window_seconds)),
-                },
-            )
-
-        window.append(now)
-        remaining = max_requests - len(window)
-
-        response = await call_next(request)
-        response.headers["X-RateLimit-Limit"] = str(max_requests)
-        response.headers["X-RateLimit-Remaining"] = str(remaining)
-        return response
-
-    @staticmethod
-    def _get_client_ip(request: Request) -> str:
-        forwarded = request.headers.get("X-Forwarded-For")
-        if forwarded:
-            return forwarded.split(",")[0].strip()
-        return request.client.host if request.client else "unknown"
+    def _sweep(self, now: float) -> None:
+        if now - self._last_sweep < 600:
+            return
+        self._last_sweep = now
+        for key in [k for k, hits in self._hits.items() if not hits or hits[-1] < now - 3600]:
+            del self._hits[key]

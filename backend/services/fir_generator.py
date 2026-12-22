@@ -1,537 +1,253 @@
 """
-AutoJustice AI NEXUS - FIR PDF Generator
-Generates legally structured Police Complaint Reports using ReportLab.
-Compliant with: BNS 2023 | Indian Evidence Act Section 65B | DPDP Act 2023
+PDF documents: the internal complaint report for officers, and the
+acknowledgement given to the complainant.
+
+The complaint report is a working document. It is not an FIR; registration
+under section 173 BNSS is a decision for the officer in charge.
 """
 import logging
+import re
+from datetime import datetime, timedelta, timezone
+from html import escape
 from pathlib import Path
-from datetime import datetime
-from typing import Any, Dict, List, Optional
-from config import settings as _settings
+from typing import Any, Dict, List
+
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle
+from reportlab.lib.units import mm
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+from config import settings
+from services.legal_reference import ELECTRONIC_EVIDENCE
 
 logger = logging.getLogger(__name__)
 
-try:
-    from reportlab.lib.pagesizes import A4
-    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-    from reportlab.lib.units import cm, mm
-    from reportlab.lib import colors
-    from reportlab.platypus import (
-        SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle,
-        HRFlowable, KeepTogether
-    )
-    from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_JUSTIFY, TA_RIGHT
-    REPORTLAB_AVAILABLE = True
-except ImportError:
-    REPORTLAB_AVAILABLE = False
-    logger.warning("ReportLab not installed. FIR PDF generation unavailable.")
+IST = timezone(timedelta(hours=5, minutes=30))
+INK, MUTED, RULE, SHADE = colors.HexColor("#1f2937"), colors.HexColor("#5b6675"), colors.HexColor("#c9ced6"), colors.HexColor("#f3f4f6")
+WIDTH = A4[0] - 36 * mm - 12   # frame padding
+
+_HINDI_FONTS = [
+    ("/usr/share/fonts/truetype/lohit-devanagari/Lohit-Devanagari.ttf", 0),
+    ("/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf", 0),
+    ("C:/Windows/Fonts/Nirmala.ttc", 0), ("C:/Windows/Fonts/Nirmala.ttf", 0),
+]
+_hindi_font = None
+
+QUALITY_TEXT = {"GENUINE": "Sufficient detail to act on", "REVIEW": "Needs officer review", "REJECT": "Not usable as submitted"}
 
 
-# ─── Color Palette (Government Document Standards) ────────────────────────────
-COLOR_NAVY = colors.HexColor("#1a2a4a")
-COLOR_SAFFRON = colors.HexColor("#FF9933")
-COLOR_GREEN = colors.HexColor("#138808")
-COLOR_LIGHT_BLUE = colors.HexColor("#e8f0fe")
-COLOR_RED_ALERT = colors.HexColor("#c0392b")
-COLOR_ORANGE_ALERT = colors.HexColor("#e67e22")
-COLOR_GRAY = colors.HexColor("#7f8c8d")
-COLOR_LIGHT_GRAY = colors.HexColor("#f5f6fa")
-COLOR_WHITE = colors.white
-COLOR_BLACK = colors.black
+def _find_hindi_font():
+    global _hindi_font
+    if _hindi_font is None:
+        _hindi_font = ""
+        for path, index in _HINDI_FONTS:
+            if Path(path).exists():
+                try:
+                    try:
+                        font = TTFont("Hindi", path, subfontIndex=index, shapable=True)
+                    except TypeError:
+                        font = TTFont("Hindi", path, subfontIndex=index)
+                    pdfmetrics.registerFont(font)
+                    _hindi_font = "Hindi"
+                    break
+                except Exception as exc:
+                    logger.warning("Cannot use font %s: %s", path, exc)
+    return _hindi_font
+
+
+def _styles() -> Dict[str, ParagraphStyle]:
+    base = ParagraphStyle("base", fontName="Helvetica", fontSize=9.5, leading=13.5, textColor=INK)
+    return {
+        "body": base,
+        "title": ParagraphStyle("title", base, fontName="Helvetica-Bold", fontSize=15, leading=19),
+        "head": ParagraphStyle("head", base, fontName="Helvetica-Bold", fontSize=10.5, spaceBefore=5 * mm, spaceAfter=1.5 * mm),
+        "label": ParagraphStyle("label", base, fontSize=8.5, textColor=MUTED),
+        "small": ParagraphStyle("small", base, fontSize=8, leading=11, textColor=MUTED),
+        "mono": ParagraphStyle("mono", base, fontName="Courier", fontSize=7, leading=9, wordWrap="CJK"),
+    }
+
+
+def _p(value: Any, style: ParagraphStyle) -> Paragraph:
+    """Paragraph from untrusted text: escaped, None-safe, with a font that can show it."""
+    text = "Not provided" if value in (None, "", [], {}) else str(value)
+    text = text.replace("\u20b9", "Rs ")
+    if re.search(r"[\u0900-\u097F]", text) and _find_hindi_font():
+        extra = {"shaping": 1} if hasattr(style, "shaping") or "shaping" in ParagraphStyle.defaults else {}
+        style = ParagraphStyle(style.name + "-hi", style, fontName="Hindi", **extra)
+    else:
+        text = text.encode("cp1252", "replace").decode("cp1252")
+    return Paragraph(escape(text).replace("\n", "<br/>"), style)
+
+
+def format_ist(value) -> str:
+    if not value:
+        return "Not recorded"
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value)
+        except ValueError:
+            return value
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(IST).strftime("%d %b %Y, %H:%M IST")
+
+
+def _grid(rows: List[tuple], s, columns=2) -> Table:
+    """Label/value pairs laid out in one or two columns."""
+    cells, line = [], []
+    for label, value in rows:
+        line += [_p(label, s["label"]), _p(value, s["body"])]
+        if len(line) == columns * 2:
+            cells.append(line)
+            line = []
+    if line:
+        cells.append(line + [""] * (columns * 2 - len(line)))
+    widths = [WIDTH * 0.17, WIDTH * 0.33] * 2 if columns == 2 else [WIDTH * 0.24, WIDTH * 0.76]
+    table = Table(cells, colWidths=widths)
+    table.setStyle(TableStyle([
+        ("LINEBELOW", (0, 0), (-1, -1), 0.4, RULE), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("TOPPADDING", (0, 0), (-1, -1), 3.5), ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5), ("LEFTPADDING", (0, 0), (-1, -1), 2),
+    ]))
+    return table
+
+
+def _join(value) -> str:
+    if isinstance(value, (list, tuple)):
+        return ", ".join(str(v) for v in value)
+    return str(value or "")
 
 
 class ComplaintReportGenerator:
-    """Generates legally structured Complaint Report PDFs with SHA-256 chain-of-custody certificates."""
+    def generate(self, report_data: Dict[str, Any], output_path) -> Path:
+        """Internal report for officers, including the automated assessment."""
+        d, s = report_data, _styles()
+        entities = d.get("entities") or {}
+        analysis = entities.get("analysis") or {}
+        story = self._header("Complaint report", d, s)
+        story.append(_grid([
+            ("Case number", d.get("case_number")), ("Received", format_ist(d.get("created_at"))),
+            ("Priority", d.get("risk_level")), ("Category", d.get("crime_category")),
+            ("Type", d.get("crime_subcategory")), ("Assigned to", d.get("assigned_officer") or "Unassigned"),
+        ], s))
+        story += self._complainant(d, s) + self._incident(d, s)
 
-    def generate(
-        self,
-        report_data: Dict[str, Any],
-        output_path: str | Path,
-    ) -> Path:
-        """
-        Generate a complete FIR PDF document.
-        Returns the path to the generated file.
-        Raises RuntimeError if ReportLab is not installed.
-        """
-        if not REPORTLAB_AVAILABLE:
-            raise RuntimeError(
-                "ReportLab is not installed. Run: pip install reportlab"
-            )
+        leads = [
+            ("Suspect", entities.get("suspect")), ("Amount", entities.get("financial_amount")), ("Payment channel", entities.get("financial_vector")),
+            ("Platform", entities.get("platform")), ("Phone numbers", _join(entities.get("contact_numbers"))), ("UPI IDs", _join(entities.get("upi_ids"))),
+            ("Transactions", _join(entities.get("transaction_ids"))), ("Links / usernames", _join(entities.get("urls_links"))),
+            ("Email addresses", _join(entities.get("emails"))), ("Banks", _join(entities.get("banks"))),
+        ]
+        leads = [(k, v) for k, v in leads if v]
+        for key, values in (entities.get("evidence_leads") or {}).items():
+            leads.append((f"In evidence: {key.replace('_', ' ')}", _join(values)))
+        story.append(_p("Leads extracted from the complaint", s["head"]))
+        story.append(_grid(leads, s) if leads else _p("None found.", s["body"]))
 
+        story.append(_p("Automated assessment", s["head"]))
+        story.append(_grid([
+            ("Summary", d.get("ai_summary")),
+            ("Priority basis", "; ".join(analysis.get("risk_reasons") or []) or "Not recorded"),
+            ("Detail", QUALITY_TEXT.get(d.get("fake_recommendation"), "Not assessed")),
+            ("Points to check", "\n".join(d.get("fake_flags") or []) or "None"),
+            ("Ask complainant for", ", ".join(analysis.get("missing_details") or []) or "Nothing further identified"),
+        ], s, columns=1))
+        story.append(Spacer(1, 1.5 * mm))
+        story.append(_p("Produced by software to help prioritise work. It is not evidence and not a finding of fact.", s["small"]))
+
+        story.append(_p("Provisions to consider", s["head"]))
+        sections = d.get("bns_sections") or []
+        story.append(_p("\n".join(sections) if sections else "None suggested. The officer must determine the applicable provisions.", s["body"]))
+
+        story += self._evidence(d, s, internal=True) + self._certificate(d, s) + self._signatures(d, s)
+        return self._build(story, output_path, d, "Complaint report")
+
+    def generate_acknowledgement(self, report_data: Dict[str, Any], output_path) -> Path:
+        """Copy for the complainant: what they submitted, with file hashes and no internal assessment."""
+        d, s = report_data, _styles()
+        story = self._header("Complaint acknowledgement", d, s)
+        story.append(_grid([("Case number", d.get("case_number")), ("Received", format_ist(d.get("created_at")))], s))
+        story += self._complainant(d, s) + self._incident(d, s) + self._evidence(d, s, internal=False)
+        story.append(_p("What to do next", s["head"]))
+        story.append(_p(
+            "Keep this case number. If money was taken, call 1930 as soon as possible and inform your bank in writing. "
+            "Keep the original messages, files and devices; do not delete or edit them.\n"
+            "This acknowledgement is not a First Information Report (FIR).", s["body"]))
+        return self._build(story, output_path, d, "Complaint acknowledgement")
+
+    @staticmethod
+    def _header(title, d, s):
+        return [_p(title, s["title"]), _p(f"{settings.station_name}\n{settings.station_address}", s["small"]), Spacer(1, 4 * mm)]
+
+    @staticmethod
+    def _complainant(d, s):
+        verified = []
+        if d.get("complainant_email"):
+            verified.append("email")
+        if d.get("digilocker_verified"):
+            verified.append("DigiLocker identity")
+        return [_p("Complainant", s["head"]), _grid([
+            ("Name", d.get("complainant_name")), ("Phone", d.get("complainant_phone")), ("Email", d.get("complainant_email")),
+            ("Verified", ", ".join(verified) or "No"), ("Address", d.get("complainant_address")),
+        ], s)]
+
+    @staticmethod
+    def _incident(d, s):
+        return [_p("Incident", s["head"]),
+                _grid([("Date of incident", d.get("incident_date")), ("Place / platform", d.get("incident_location"))], s),
+                Spacer(1, 2 * mm), _p("Statement of the complainant", s["label"]), _p(d.get("incident_description"), s["body"])]
+
+    @staticmethod
+    def _evidence(d, s, internal):
+        story = [_p("Evidence files", s["head"])]
+        files = d.get("evidence_files") or []
+        if not files:
+            return story + [_p("No files were submitted.", s["body"])]
+        header = ["File", "Received", "SHA-256"] + (["Integrity check"] if internal else [])
+        rows = [[_p(h, s["label"]) for h in header]]
+        for f in files:
+            row = [_p(f.get("original_filename"), s["body"]), _p(format_ist(f.get("uploaded_at")), s["small"]), _p(f.get("sha256_hash"), s["mono"])]
+            if internal:
+                score = f.get("tamper_score") or 0
+                row.append(_p("Identified as synthetic" if score >= 0.7 else "Signs of editing" if score >= 0.3 else "Nothing found", s["small"]))
+            rows.append(row)
+        widths = [0.27, 0.17, 0.36, 0.20] if internal else [0.32, 0.20, 0.48]
+        table = Table(rows, colWidths=[WIDTH * w for w in widths], repeatRows=1)
+        table.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), SHADE), ("LINEBELOW", (0, 0), (-1, -1), 0.4, RULE), ("VALIGN", (0, 0), (-1, -1), "TOP")]))
+        return story + [table]
+
+    @staticmethod
+    def _certificate(d, s):
+        return [KeepTogether([
+            _p("Electronic evidence", s["head"]),
+            _p(f"The SHA-256 values above were computed when each file was received. Hash of the complaint text: {d.get('content_hash') or 'not recorded'}.\n"
+               f"To produce these records in court, a certificate under {ELECTRONIC_EVIDENCE} is required: Part A signed by the person in charge of the device, "
+               "Part B by an expert. This document is not that certificate.", s["small"]),
+        ])]
+
+    @staticmethod
+    def _signatures(d, s):
+        table = Table([[_p(t, s["label"]) for t in ("Complainant", "Investigating officer", "Officer in charge")]], colWidths=[WIDTH / 3] * 3)
+        table.setStyle(TableStyle([("LINEABOVE", (i, 0), (i, 0), 0.6, INK, None, (1, 0)) for i in range(3)] + [("RIGHTPADDING", (0, 0), (-1, -1), 12)]))
+        return [KeepTogether([Spacer(1, 20 * mm), table])]
+
+    @staticmethod
+    def _build(story, output_path, d, title) -> Path:
         output_path = Path(output_path)
-        doc = SimpleDocTemplate(
-            str(output_path),
-            pagesize=A4,
-            rightMargin=2*cm,
-            leftMargin=2*cm,
-            topMargin=1.5*cm,
-            bottomMargin=1.5*cm,
-        )
+        output_path.parent.mkdir(parents=True, exist_ok=True)
 
-        styles = self._build_styles()
-        story = []
+        def footer(canvas, doc):
+            canvas.saveState()
+            canvas.setFont("Helvetica", 7.5)
+            canvas.setFillColor(MUTED)
+            canvas.drawString(18 * mm, 10 * mm, f"{title}  |  {d.get('case_number')}  |  generated {format_ist(datetime.now(timezone.utc))}")
+            canvas.drawRightString(A4[0] - 18 * mm, 10 * mm, f"Page {doc.page}")
+            canvas.restoreState()
 
-        # ── Sections ──────────────────────────────────────────────────
-        story.extend(self._build_header(styles, report_data))
-        story.append(Spacer(1, 8*mm))
-        story.extend(self._build_case_info_table(styles, report_data))
-        story.append(Spacer(1, 6*mm))
-        story.extend(self._build_complainant_section(styles, report_data))
-        story.append(Spacer(1, 6*mm))
-        story.extend(self._build_incident_section(styles, report_data))
-        story.append(Spacer(1, 6*mm))
-        story.extend(self._build_entities_section(styles, report_data))
-        story.append(Spacer(1, 6*mm))
-        story.extend(self._build_legal_sections(styles, report_data))
-        story.append(Spacer(1, 6*mm))
-        story.extend(self._build_evidence_chain(styles, report_data))
-        story.append(Spacer(1, 8*mm))
-        story.extend(self._build_ai_analysis_section(styles, report_data))
-        story.append(Spacer(1, 10*mm))
-        story.extend(self._build_signature_section(styles, report_data))
-        story.append(Spacer(1, 8*mm))
-        story.extend(self._build_section_65b_certificate(styles, report_data))
-
-        doc.build(story)
-        logger.info(f"Complaint Report generated: {output_path}")
+        SimpleDocTemplate(
+            str(output_path), pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm, topMargin=16 * mm, bottomMargin=18 * mm,
+            title=f"{title} {d.get('case_number')}", author=settings.station_name,
+        ).build(story, onFirstPage=footer, onLaterPages=footer)
         return output_path
-
-    def _build_styles(self):
-        styles = getSampleStyleSheet()
-        custom = {
-            "CRTitle": ParagraphStyle(
-                "CRTitle", parent=styles["Normal"],
-                fontSize=16, fontName="Helvetica-Bold",
-                textColor=COLOR_NAVY, alignment=TA_CENTER,
-                spaceAfter=2*mm,
-            ),
-            "CRSubTitle": ParagraphStyle(
-                "CRSubTitle", parent=styles["Normal"],
-                fontSize=11, fontName="Helvetica",
-                textColor=COLOR_NAVY, alignment=TA_CENTER,
-                spaceAfter=1*mm,
-            ),
-            "SectionHeader": ParagraphStyle(
-                "SectionHeader", parent=styles["Normal"],
-                fontSize=10, fontName="Helvetica-Bold",
-                textColor=COLOR_WHITE, alignment=TA_LEFT,
-                backColor=COLOR_NAVY, spaceBefore=2*mm,
-                leftIndent=3*mm, spaceAfter=2*mm,
-            ),
-            "FieldLabel": ParagraphStyle(
-                "FieldLabel", parent=styles["Normal"],
-                fontSize=8, fontName="Helvetica-Bold",
-                textColor=COLOR_GRAY,
-            ),
-            "FieldValue": ParagraphStyle(
-                "FieldValue", parent=styles["Normal"],
-                fontSize=9, fontName="Helvetica",
-                textColor=COLOR_BLACK,
-            ),
-            "CRBodyText": ParagraphStyle(
-                "CRBodyText", parent=styles["Normal"],
-                fontSize=9, fontName="Helvetica",
-                textColor=COLOR_BLACK, alignment=TA_JUSTIFY,
-                leading=14,
-            ),
-            "AlertHigh": ParagraphStyle(
-                "AlertHigh", parent=styles["Normal"],
-                fontSize=10, fontName="Helvetica-Bold",
-                textColor=COLOR_WHITE, backColor=COLOR_RED_ALERT,
-                alignment=TA_CENTER, spaceBefore=2*mm, spaceAfter=2*mm,
-            ),
-            "AlertMedium": ParagraphStyle(
-                "AlertMedium", parent=styles["Normal"],
-                fontSize=10, fontName="Helvetica-Bold",
-                textColor=COLOR_WHITE, backColor=COLOR_ORANGE_ALERT,
-                alignment=TA_CENTER, spaceBefore=2*mm, spaceAfter=2*mm,
-            ),
-            "HashText": ParagraphStyle(
-                "HashText", parent=styles["Normal"],
-                fontSize=7, fontName="Courier",
-                textColor=COLOR_GRAY, wordWrap="CJK",
-            ),
-            "CertText": ParagraphStyle(
-                "CertText", parent=styles["Normal"],
-                fontSize=8, fontName="Helvetica",
-                textColor=COLOR_NAVY, alignment=TA_JUSTIFY,
-                leading=12,
-            ),
-            "SmallGray": ParagraphStyle(
-                "SmallGray", parent=styles["Normal"],
-                fontSize=7, fontName="Helvetica",
-                textColor=COLOR_GRAY,
-            ),
-        }
-        # Wrap in try/except: getSampleStyleSheet() is a global singleton,
-        # so styles already added on a previous call must be skipped gracefully.
-        for name, style in custom.items():
-            try:
-                styles.add(style)
-            except KeyError:
-                pass  # Already registered from a previous call — safe to skip
-        return styles
-
-    def _build_header(self, styles, data: dict):
-        elements = []
-
-        # Tricolor banner
-        banner_data = [[" ", " ", " "]]
-        banner = Table(banner_data, colWidths=["33%", "34%", "33%"])
-        banner.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (0, 0), COLOR_SAFFRON),
-            ("BACKGROUND", (1, 0), (1, 0), COLOR_WHITE),
-            ("BACKGROUND", (2, 0), (2, 0), COLOR_GREEN),
-            ("ROWBACKGROUNDS", (0, 0), (-1, -1), [None]),
-            ("ROWHEIGHT", (0, 0), (0, 0), 6),
-            ("TOPPADDING", (0, 0), (-1, -1), 0),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
-        ]))
-        elements.append(banner)
-        elements.append(Spacer(1, 4*mm))
-
-        from config import settings
-        elements.append(Paragraph("POLICE COMPLAINT REPORT (PCR)", styles["CRTitle"]))
-        elements.append(Paragraph("Cyber Crime Police Station — Automated Intelligence Division", styles["CRSubTitle"]))
-        elements.append(Paragraph(settings.station_name.upper(), styles["CRSubTitle"]))
-        elements.append(Paragraph(settings.station_address, styles["SmallGray"]))
-
-        elements.append(Spacer(1, 3*mm))
-        elements.append(HRFlowable(width="100%", thickness=2, color=COLOR_NAVY))
-
-        # Risk level alert banner
-        risk_level = data.get("risk_level", "LOW")
-        if risk_level == "HIGH":
-            elements.append(Spacer(1, 2*mm))
-            elements.append(Paragraph(
-                f"⚠ HIGH RISK CASE — IMMEDIATE POLICE ACTION REQUIRED",
-                styles["AlertHigh"]
-            ))
-        elif risk_level == "MEDIUM":
-            elements.append(Spacer(1, 2*mm))
-            elements.append(Paragraph(
-                f"⚡ MEDIUM RISK CASE — PRIORITY REVIEW REQUIRED",
-                styles["AlertMedium"]
-            ))
-
-        return elements
-
-    def _build_case_info_table(self, styles, data: dict):
-        elements = [Paragraph(" CASE INFORMATION", styles["SectionHeader"])]
-
-        now = datetime.utcnow()
-        row_data = [
-            [
-                Paragraph("Complaint No.:", styles["FieldLabel"]),
-                Paragraph(data.get("case_number", "N/A"), styles["FieldValue"]),
-                Paragraph("Date of Complaint:", styles["FieldLabel"]),
-                Paragraph(now.strftime("%d %B %Y"), styles["FieldValue"]),
-            ],
-            [
-                Paragraph("Time of Complaint:", styles["FieldLabel"]),
-                Paragraph(now.strftime("%H:%M:%S UTC"), styles["FieldValue"]),
-                Paragraph("Risk Level:", styles["FieldLabel"]),
-                Paragraph(f"{data.get('risk_level', 'N/A')} (Score: {data.get('risk_score', 0):.0%})", styles["FieldValue"]),
-            ],
-            [
-                Paragraph("Crime Category:", styles["FieldLabel"]),
-                Paragraph(data.get("crime_category", "N/A"), styles["FieldValue"]),
-                Paragraph("Subcategory:", styles["FieldLabel"]),
-                Paragraph(data.get("crime_subcategory", "N/A"), styles["FieldValue"]),
-            ],
-            [
-                Paragraph("Status:", styles["FieldLabel"]),
-                Paragraph("FIR REGISTERED — AUTO-GENERATED", styles["FieldValue"]),
-                Paragraph("Authenticity:", styles["FieldLabel"]),
-                Paragraph(
-                    f"{data.get('fake_recommendation', 'REVIEW')} "
-                    f"({data.get('authenticity_score', 0):.0%})",
-                    styles["FieldValue"]
-                ),
-            ],
-        ]
-
-        table = Table(row_data, colWidths=["20%", "30%", "20%", "30%"])
-        table.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, -1), COLOR_LIGHT_GRAY),
-            ("ROWBACKGROUNDS", (0, 0), (-1, -1), [COLOR_WHITE, COLOR_LIGHT_GRAY]),
-            ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#dde1e7")),
-            ("TOPPADDING", (0, 0), (-1, -1), 5),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-            ("LEFTPADDING", (0, 0), (-1, -1), 6),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ]))
-        elements.append(table)
-        return elements
-
-    def _build_complainant_section(self, styles, data: dict):
-        elements = [Paragraph(" COMPLAINANT DETAILS", styles["SectionHeader"])]
-
-        rows = [
-            [Paragraph("Full Name:", styles["FieldLabel"]),
-             Paragraph(data.get("complainant_name", "N/A"), styles["FieldValue"]),
-             Paragraph("Phone:", styles["FieldLabel"]),
-             Paragraph(data.get("complainant_phone", "Not provided"), styles["FieldValue"])],
-            [Paragraph("Email:", styles["FieldLabel"]),
-             Paragraph(data.get("complainant_email", "Not provided"), styles["FieldValue"]),
-             Paragraph("Address:", styles["FieldLabel"]),
-             Paragraph(data.get("complainant_address", "Not provided"), styles["FieldValue"])],
-        ]
-
-        table = Table(rows, colWidths=["20%", "30%", "20%", "30%"])
-        table.setStyle(TableStyle([
-            ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#dde1e7")),
-            ("BACKGROUND", (0, 0), (-1, -1), COLOR_LIGHT_BLUE),
-            ("TOPPADDING", (0, 0), (-1, -1), 5),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-            ("LEFTPADDING", (0, 0), (-1, -1), 6),
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ]))
-        elements.append(table)
-        return elements
-
-    def _build_incident_section(self, styles, data: dict):
-        elements = [Paragraph(" INCIDENT DESCRIPTION", styles["SectionHeader"])]
-
-        meta_rows = [[
-            Paragraph("Date of Incident:", styles["FieldLabel"]),
-            Paragraph(data.get("incident_date", "Not specified"), styles["FieldValue"]),
-            Paragraph("Location:", styles["FieldLabel"]),
-            Paragraph(data.get("incident_location", "Not specified"), styles["FieldValue"]),
-        ]]
-        meta_table = Table(meta_rows, colWidths=["20%", "30%", "20%", "30%"])
-        meta_table.setStyle(TableStyle([
-            ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#dde1e7")),
-            ("BACKGROUND", (0, 0), (-1, -1), COLOR_LIGHT_GRAY),
-            ("TOPPADDING", (0, 0), (-1, -1), 5),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-            ("LEFTPADDING", (0, 0), (-1, -1), 6),
-        ]))
-        elements.append(meta_table)
-        elements.append(Spacer(1, 3*mm))
-
-        elements.append(Paragraph("<b>Complainant Statement:</b>", styles["CRBodyText"]))
-        elements.append(Spacer(1, 2*mm))
-        elements.append(Paragraph(
-            data.get("incident_description", "N/A").replace("\n", "<br/>"),
-            styles["CRBodyText"]
-        ))
-
-        if data.get("ai_summary"):
-            elements.append(Spacer(1, 3*mm))
-            elements.append(Paragraph("<b>AI Case Summary (Auto-Generated):</b>", styles["FieldLabel"]))
-            elements.append(Paragraph(data["ai_summary"], styles["CRBodyText"]))
-
-        return elements
-
-    def _build_entities_section(self, styles, data: dict):
-        elements = [Paragraph(" EXTRACTED ENTITIES (AI-IDENTIFIED)", styles["SectionHeader"])]
-
-        entities = data.get("entities", {}) or {}
-        entity_rows = [
-            [Paragraph("Victim:", styles["FieldLabel"]),
-             Paragraph(str(entities.get("victim") or "Not identified"), styles["FieldValue"]),
-             Paragraph("Suspect:", styles["FieldLabel"]),
-             Paragraph(str(entities.get("suspect") or "Unknown"), styles["FieldValue"])],
-            [Paragraph("Financial Loss:", styles["FieldLabel"]),
-             Paragraph(str(entities.get("financial_amount") or "Not mentioned"), styles["FieldValue"]),
-             Paragraph("Financial Vector:", styles["FieldLabel"]),
-             Paragraph(str(entities.get("financial_vector") or "Not identified"), styles["FieldValue"])],
-            [Paragraph("Platform:", styles["FieldLabel"]),
-             Paragraph(str(entities.get("platform") or "Not specified"), styles["FieldValue"]),
-             Paragraph("Location:", styles["FieldLabel"]),
-             Paragraph(str(entities.get("location") or "Not specified"), styles["FieldValue"])],
-        ]
-
-        # Contact numbers and URLs
-        contacts = entities.get("contact_numbers", []) or []
-        urls = entities.get("urls_links", []) or []
-        if contacts or urls:
-            entity_rows.append([
-                Paragraph("Phone Numbers:", styles["FieldLabel"]),
-                Paragraph(", ".join(str(c) for c in contacts) or "None", styles["FieldValue"]),
-                Paragraph("URLs / Handles:", styles["FieldLabel"]),
-                Paragraph(", ".join(str(u) for u in urls) or "None", styles["FieldValue"]),
-            ])
-
-        table = Table(entity_rows, colWidths=["20%", "30%", "20%", "30%"])
-        table.setStyle(TableStyle([
-            ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#dde1e7")),
-            ("ROWBACKGROUNDS", (0, 0), (-1, -1), [COLOR_WHITE, COLOR_LIGHT_GRAY]),
-            ("TOPPADDING", (0, 0), (-1, -1), 5),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-            ("LEFTPADDING", (0, 0), (-1, -1), 6),
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ]))
-        elements.append(table)
-        return elements
-
-    def _build_legal_sections(self, styles, data: dict):
-        elements = [Paragraph(" APPLICABLE LEGAL SECTIONS (BNS / IT ACT)", styles["SectionHeader"])]
-
-        sections = data.get("bns_sections", []) or []
-        if not sections:
-            elements.append(Paragraph("No specific sections identified by AI.", styles["CRBodyText"]))
-            return elements
-
-        section_rows = [[Paragraph(f"• {s}", styles["FieldValue"])] for s in sections]
-        table = Table(section_rows, colWidths=["100%"])
-        table.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, -1), COLOR_LIGHT_BLUE),
-            ("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#c5d3f0")),
-            ("TOPPADDING", (0, 0), (-1, -1), 4),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-            ("LEFTPADDING", (0, 0), (-1, -1), 8),
-        ]))
-        elements.append(table)
-        return elements
-
-    def _build_evidence_chain(self, styles, data: dict):
-        elements = [Paragraph(" DIGITAL EVIDENCE CHAIN OF CUSTODY (Section 65B)", styles["SectionHeader"])]
-
-        evidence_files = data.get("evidence_files", [])
-        if not evidence_files:
-            elements.append(Paragraph("No evidence files attached to this report.", styles["CRBodyText"]))
-            return elements
-
-        header_row = [
-            Paragraph("File Name", styles["FieldLabel"]),
-            Paragraph("Type", styles["FieldLabel"]),
-            Paragraph("SHA-256 Hash (Immutable)", styles["FieldLabel"]),
-            Paragraph("OCR Conf.", styles["FieldLabel"]),
-            Paragraph("Upload Time", styles["FieldLabel"]),
-        ]
-        rows = [header_row]
-
-        for ef in evidence_files:
-            rows.append([
-                Paragraph(str(ef.get("original_filename", ""))[:40], styles["HashText"]),
-                Paragraph(str(ef.get("file_type", "")), styles["HashText"]),
-                Paragraph(str(ef.get("sha256_hash", ""))[:64], styles["HashText"]),
-                Paragraph(f"{ef.get('ocr_confidence', 0):.0%}", styles["HashText"]),
-                Paragraph(str(ef.get("uploaded_at", ""))[:19], styles["HashText"]),
-            ])
-
-        table = Table(rows, colWidths=["25%", "8%", "38%", "10%", "19%"])
-        table.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), COLOR_NAVY),
-            ("TEXTCOLOR", (0, 0), (-1, 0), COLOR_WHITE),
-            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [COLOR_WHITE, COLOR_LIGHT_GRAY]),
-            ("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#dde1e7")),
-            ("TOPPADDING", (0, 0), (-1, -1), 4),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-            ("LEFTPADDING", (0, 0), (-1, -1), 4),
-            ("FONTSIZE", (0, 0), (-1, -1), 7),
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ]))
-        elements.append(table)
-
-        # Report content hash
-        if data.get("content_hash"):
-            elements.append(Spacer(1, 2*mm))
-            elements.append(Paragraph(
-                f"<b>Report Content Hash (SHA-256):</b> {data['content_hash']}",
-                styles["HashText"]
-            ))
-
-        return elements
-
-    def _build_ai_analysis_section(self, styles, data: dict):
-        elements = [Paragraph(" AI FORENSIC ANALYSIS REPORT", styles["SectionHeader"])]
-
-        fake_rec = data.get("fake_recommendation", "REVIEW")
-        auth_score = data.get("authenticity_score", 0.5)
-        fake_flags = data.get("fake_flags", []) or []
-
-        analysis_rows = [
-            [Paragraph("Authenticity Score:", styles["FieldLabel"]),
-             Paragraph(f"{auth_score:.0%}", styles["FieldValue"]),
-             Paragraph("AI Recommendation:", styles["FieldLabel"]),
-             Paragraph(fake_rec, styles["FieldValue"])],
-            [Paragraph("Risk Score:", styles["FieldLabel"]),
-             Paragraph(f"{data.get('risk_score', 0):.0%}", styles["FieldValue"]),
-             Paragraph("Risk Category:", styles["FieldLabel"]),
-             Paragraph(data.get("risk_level", "N/A"), styles["FieldValue"])],
-        ]
-
-        table = Table(analysis_rows, colWidths=["20%", "30%", "20%", "30%"])
-        table.setStyle(TableStyle([
-            ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#dde1e7")),
-            ("ROWBACKGROUNDS", (0, 0), (-1, -1), [COLOR_LIGHT_BLUE, COLOR_WHITE]),
-            ("TOPPADDING", (0, 0), (-1, -1), 5),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-            ("LEFTPADDING", (0, 0), (-1, -1), 6),
-        ]))
-        elements.append(table)
-
-        if fake_flags:
-            elements.append(Spacer(1, 2*mm))
-            elements.append(Paragraph("<b>Anomaly Flags:</b>", styles["FieldLabel"]))
-            for flag in fake_flags:
-                elements.append(Paragraph(f"• {flag}", styles["SmallGray"]))
-
-        elements.append(Spacer(1, 2*mm))
-        elements.append(Paragraph(
-            "<i>Note: AI analysis is advisory only. A trained officer must review this Complaint Report before any legal action is taken. AI outputs do not constitute "
-            "prima facie evidence.</i>",
-            styles["SmallGray"]
-        ))
-
-        return elements
-
-    def _build_signature_section(self, styles, data: dict):
-        elements = [HRFlowable(width="100%", thickness=1, color=COLOR_NAVY)]
-        elements.append(Spacer(1, 4*mm))
-
-        sig_rows = [[
-            Paragraph("Complainant Signature / Thumb Impression", styles["FieldLabel"]),
-            Paragraph("Investigating Officer", styles["FieldLabel"]),
-            Paragraph("Station House Officer (SHO)", styles["FieldLabel"]),
-        ]]
-        sig_rows.append([
-            Paragraph("\n\n\n______________________", styles["FieldValue"]),
-            Paragraph("\n\n\n______________________", styles["FieldValue"]),
-            Paragraph("\n\n\n______________________", styles["FieldValue"]),
-        ])
-        sig_rows.append([
-            Paragraph(data.get("complainant_name", ""), styles["SmallGray"]),
-            Paragraph(data.get("assigned_officer", "Officer Assigned"), styles["SmallGray"]),
-            Paragraph("Date: _______________", styles["SmallGray"]),
-        ])
-
-        table = Table(sig_rows, colWidths=["33%", "34%", "33%"])
-        table.setStyle(TableStyle([
-            ("TOPPADDING", (0, 0), (-1, -1), 4),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-            ("LEFTPADDING", (0, 0), (-1, -1), 6),
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ]))
-        elements.append(table)
-        return elements
-
-    def _build_section_65b_certificate(self, styles, data: dict):
-        elements = []
-        elements.append(HRFlowable(width="100%", thickness=1, color=COLOR_GRAY, lineCap="round"))
-        elements.append(Spacer(1, 3*mm))
-        elements.append(Paragraph("SECTION 65B CERTIFICATE — INDIAN EVIDENCE ACT, 1872", styles["FieldLabel"]))
-        elements.append(Spacer(1, 2*mm))
-
-        cert_text = (
-            f"I, the authorized system custodian of AutoJustice AI NEXUS ({data.get('case_number', 'N/A')}), "
-            f"hereby certify that the electronic records contained in this Police Complaint Report "
-            f"were produced by AutoJustice AI NEXUS (Version {_settings.app_version}), an automated digital forensics "
-            f"system operating under the supervision of the Cyber Crime Investigation Unit. "
-            f"The records were produced from legitimate digital activities and the computer system "
-            f"was functioning properly at the time of generation. "
-            f"Content Integrity Hash (SHA-256): {data.get('content_hash', 'N/A')}. "
-            f"Generated on: {datetime.utcnow().strftime('%d %B %Y at %H:%M:%S UTC')}."
-        )
-        elements.append(Paragraph(cert_text, styles["CertText"]))
-        elements.append(Spacer(1, 3*mm))
-        elements.append(Paragraph(
-            "Generated by AutoJustice AI NEXUS | Powered by Google Gemini + Tesseract OCR | "
-            "DPDP Act 2023 Compliant | For law enforcement use only.",
-            styles["SmallGray"]
-        ))
-        return elements

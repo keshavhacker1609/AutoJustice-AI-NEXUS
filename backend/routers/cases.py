@@ -1,8 +1,4 @@
-"""
-AutoJustice AI NEXUS - Case Management Router
-Officer actions: assign cases, update status, add notes, search, export.
-All actions are audited and role-protected.
-"""
+"""Officer actions on cases: assignment, status, notes, findings, transfer and export. All are audited."""
 import uuid
 import csv
 import io
@@ -10,27 +6,31 @@ import logging
 from datetime import datetime
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
-from sqlalchemy import or_, and_
 
 from database import get_db
 from models.db_models import Report, OfficerUser, AuditLog, CaseNote
 from models.schemas import (
     CaseAssignRequest, CaseStatusUpdateRequest, CaseNoteCreate,
-    CaseNoteResponse, CaseSearchRequest, ReportListItem, ReportResponse,
+    CaseNoteResponse,
 )
-from routers.auth import require_officer, get_current_officer
+from config import settings
+from routers.auth import require_editor, require_officer
+from routers.reports import get_report_or_404 as _get_report_or_404
+from services.reporter_trust_service import ReporterTrustService
 from services.followup_email_service import followup_service
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+_trust = ReporterTrustService()
 
-VALID_STATUSES = {
-    "PENDING", "PROCESSING", "TRIAGED",
-    "COMPLAINT_REGISTERED", "UNDER_INVESTIGATION", "CLOSED", "ARCHIVED"
-}
+
+def _csv_safe(value) -> str:
+    """Stop spreadsheet programs treating complainant text as a formula."""
+    text = "" if value is None else str(value)
+    return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
 
 
 # ─── Case Assignment ──────────────────────────────────────────────────────────
@@ -40,7 +40,7 @@ def assign_case(
     report_id: str,
     payload: CaseAssignRequest,
     db: Session = Depends(get_db),
-    officer: OfficerUser = Depends(require_officer),
+    officer: OfficerUser = Depends(require_editor),
 ):
     """Assign a case to an officer."""
     report = _get_report_or_404(report_id, db)
@@ -88,70 +88,52 @@ def assign_case(
 def update_status(
     report_id: str,
     payload: CaseStatusUpdateRequest,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
-    officer: OfficerUser = Depends(require_officer),
+    officer: OfficerUser = Depends(require_editor),
 ):
-    """Update case status with optional reason."""
-    from fastapi import BackgroundTasks
-    from config import settings
-
+    """Change the status of a case and tell the complainant."""
     report = _get_report_or_404(report_id, db)
+    if report.is_forwarded:
+        raise HTTPException(409, f"This case was transferred to {report.forwarded_to_station}.")
+    if report.status == "PROCESSING":
+        raise HTTPException(409, "This complaint is still being processed. Try again in a minute.")
+    reason = (payload.reason or "").strip()
+    if payload.status == "CLOSED" and len(reason) < 5:
+        raise HTTPException(400, "Give a reason for closing the case. The complainant will see it.")
+    if payload.status == report.status:
+        return {"success": True, "status": report.status}
 
-    if payload.status not in VALID_STATUSES:
-        raise HTTPException(400, f"Invalid status. Valid: {', '.join(sorted(VALID_STATUSES))}")
-
-    prev_status = report.status
-    report.status = payload.status
-
+    previous, report.status = report.status, payload.status
     if payload.status == "CLOSED":
-        report.closed_at = datetime.utcnow()
-        report.closure_reason = payload.reason
-
-    if payload.reason:
-        note = CaseNote(
-            id=str(uuid.uuid4()),
-            report_id=report.id,
-            officer_id=officer.id,
-            note_text=f"Status changed to {payload.status}. Reason: {payload.reason}",
-            is_internal=True,
-        )
-        db.add(note)
-
-    db.add(AuditLog(
-        id=str(uuid.uuid4()),
-        report_id=report.id,
-        action="STATUS_UPDATED",
-        actor=officer.username,
-        actor_id=officer.id,
-        details={"from": prev_status, "to": payload.status, "reason": payload.reason},
-    ))
+        report.closed_at, report.closure_reason = datetime.utcnow(), reason
+    else:
+        report.closed_at = report.closure_reason = None
+    if reason:
+        db.add(CaseNote(id=str(uuid.uuid4()), report_id=report.id, officer_id=officer.id, is_internal=True,
+                        note_text=f"Status changed to {payload.status.replace('_', ' ').lower()}: {reason}"))
+    db.add(AuditLog(id=str(uuid.uuid4()), report_id=report.id, action="STATUS_UPDATED", actor=officer.username, actor_id=officer.id,
+                    details={"from": previous, "to": payload.status, "reason": reason or None}))
     db.commit()
 
-    # ── Phase 2: Send closure/status email to complainant ─────────────
     if report.complainant_email:
         if payload.status == "CLOSED":
-            followup_service.send_closure_update(
-                to_email=report.complainant_email,
-                name=report.complainant_name,
-                case_number=report.case_number,
-                closure_reason=payload.reason or "Case has been closed by the investigating officer.",
-                crime_category=report.crime_category or "Cybercrime",
-                station_name=settings.station_name,
-            )
+            background_tasks.add_task(followup_service.send_closure_update, report.complainant_email, report.complainant_name, report.case_number, reason)
         elif payload.status == "UNDER_INVESTIGATION":
-            followup_service.send_status_update(
-                to_email=report.complainant_email,
-                name=report.complainant_name,
-                case_number=report.case_number,
-                status=payload.status,
-                risk_level=report.risk_level or "MEDIUM",
-                crime_category=report.crime_category or "Cybercrime",
-                assigned_officer=report.assigned_officer,
-                station_name=settings.station_name,
-                hours_elapsed=0,
-            )
+            background_tasks.add_task(followup_service.send_status_update, report.complainant_email, report.complainant_name, report.case_number,
+                                      payload.status, report.assigned_officer)
+    return {"success": True, "status": report.status}
 
-    return {"success": True, "status": payload.status}
+
+@router.post("/{report_id}/priority")
+def toggle_priority(report_id: str, db: Session = Depends(get_db), officer: OfficerUser = Depends(require_editor)):
+    """Pin or unpin a case at the top of every list."""
+    report = _get_report_or_404(report_id, db)
+    report.is_priority = not report.is_priority
+    db.add(AuditLog(id=str(uuid.uuid4()), report_id=report.id, action="PRIORITY_SET" if report.is_priority else "PRIORITY_REMOVED",
+                    actor=officer.username, actor_id=officer.id))
+    db.commit()
+    return {"success": True, "is_priority": report.is_priority}
 
 
 # ─── Case Notes ───────────────────────────────────────────────────────────────
@@ -161,7 +143,7 @@ def add_note(
     report_id: str,
     payload: CaseNoteCreate,
     db: Session = Depends(get_db),
-    officer: OfficerUser = Depends(require_officer),
+    officer: OfficerUser = Depends(require_editor),
 ):
     """Add an internal or public note to a case."""
     report = _get_report_or_404(report_id, db)
@@ -201,13 +183,13 @@ def get_notes(
     report_id: str,
     include_internal: bool = True,
     db: Session = Depends(get_db),
-    officer: Optional[OfficerUser] = Depends(get_current_officer),
+    officer: OfficerUser = Depends(require_officer),
 ):
-    """Get all notes for a case. Non-officers only see public notes."""
-    report = _get_report_or_404(report_id, db)
+    """All notes on a case, oldest first."""
+    _get_report_or_404(report_id, db)
 
     query = db.query(CaseNote).filter(CaseNote.report_id == report_id)
-    if not officer or not include_internal:
+    if not include_internal:
         query = query.filter(CaseNote.is_internal == False)
 
     notes = query.order_by(CaseNote.created_at.asc()).all()
@@ -227,77 +209,6 @@ def get_notes(
             officer_name=officer_name,
         ))
     return result
-
-
-# ─── Case Search ──────────────────────────────────────────────────────────────
-
-@router.post("/search", response_model=List[ReportListItem])
-def search_cases(
-    payload: CaseSearchRequest,
-    db: Session = Depends(get_db),
-    officer: OfficerUser = Depends(require_officer),
-):
-    """Advanced case search with multiple filters."""
-    query = db.query(Report)
-
-    if payload.query:
-        term = f"%{payload.query}%"
-        query = query.filter(or_(
-            Report.case_number.ilike(term),
-            Report.complainant_name.ilike(term),
-            Report.complainant_phone.ilike(term),
-            Report.incident_description.ilike(term),
-            Report.crime_category.ilike(term),
-        ))
-
-    if payload.risk_level:
-        query = query.filter(Report.risk_level == payload.risk_level.upper())
-
-    if payload.status:
-        query = query.filter(Report.status == payload.status.upper())
-
-    if payload.crime_category:
-        query = query.filter(Report.crime_category.ilike(f"%{payload.crime_category}%"))
-
-    if payload.date_from:
-        query = query.filter(Report.created_at >= payload.date_from)
-
-    if payload.date_to:
-        query = query.filter(Report.created_at <= payload.date_to)
-
-    if payload.assigned_officer_id:
-        query = query.filter(Report.assigned_officer_id == payload.assigned_officer_id)
-
-    if payload.is_flagged_fake is not None:
-        query = query.filter(Report.is_flagged_fake == payload.is_flagged_fake)
-
-    reports = (
-        query.order_by(Report.created_at.desc())
-        .offset(payload.offset)
-        .limit(payload.limit)
-        .all()
-    )
-
-    return [
-        ReportListItem(
-            id=r.id,
-            case_number=r.case_number,
-            created_at=r.created_at,
-            status=r.status,
-            complainant_name=r.complainant_name,
-            risk_level=r.risk_level,
-            risk_score=r.risk_score,
-            crime_category=r.crime_category,
-            is_flagged_fake=r.is_flagged_fake,
-            fake_recommendation=r.fake_recommendation,
-            authenticity_score=r.authenticity_score,
-            forensics_tamper_score=r.forensics_tamper_score,
-            reporter_trust_score=r.reporter_trust_score,
-            assigned_officer=r.assigned_officer,
-            evidence_count=len(r.evidence_files),
-        )
-        for r in reports
-    ]
 
 
 # ─── CSV Export ───────────────────────────────────────────────────────────────
@@ -340,16 +251,16 @@ def export_cases_csv(
     writer = csv.writer(output)
     writer.writerow([
         "Case Number", "Date", "Status", "Risk Level", "Risk Score",
-        "Crime Category", "Crime Subcategory", "Authenticity Score",
-        "Fake Recommendation", "Tamper Score", "Reporter Trust",
-        "Assigned Officer", "FIR Generated", "Evidence Files",
+        "Category", "Type", "Detail Score",
+        "Detail Assessment", "Evidence Editing Score", "Officer Finding",
+        "Assigned Officer", "Report Prepared", "Evidence Files",
         "Complainant Name", "Phone", "Email",
     ])
 
     for r in reports:
-        writer.writerow([
+        writer.writerow([_csv_safe(v) for v in (
             r.case_number,
-            r.created_at.strftime("%Y-%m-%d %H:%M"),
+            r.created_at.strftime("%Y-%m-%d %H:%M UTC"),
             r.status,
             r.risk_level or "",
             f"{r.risk_score:.2f}" if r.risk_score else "",
@@ -358,14 +269,14 @@ def export_cases_csv(
             f"{r.authenticity_score:.2f}" if r.authenticity_score else "",
             r.fake_recommendation or "",
             f"{r.forensics_tamper_score:.2f}" if r.forensics_tamper_score else "",
-            f"{r.reporter_trust_score:.2f}" if r.reporter_trust_score else "",
+            r.officer_finding or "",
             r.assigned_officer or "",
             "Yes" if r.fir_path else "No",
             len(r.evidence_files),
             r.complainant_name,
             r.complainant_phone or "",
             r.complainant_email or "",
-        ])
+        )])
 
     output.seek(0)
     filename = f"autojustice_cases_{datetime.utcnow().strftime('%Y%m%d_%H%M')}.csv"
@@ -379,75 +290,51 @@ def export_cases_csv(
     db.commit()
 
     return StreamingResponse(
-        io.BytesIO(output.getvalue().encode("utf-8")),
+        io.BytesIO(output.getvalue().encode("utf-8-sig")),
         media_type="text/csv",
         headers={"Content-Disposition": f"attachment; filename={filename}"},
     )
 
 
-# ─── Flag / Unflag as Fake ────────────────────────────────────────────────────
+# ─── Officer Finding ──────────────────────────────────────────────────────────
+
+def _set_finding(report: Report, genuine: bool, reason: str, officer: OfficerUser, db: Session) -> None:
+    previous = {"GENUINE": True, "FALSE": False}.get(report.officer_finding)
+    _trust.record_officer_decision(db, report.reporter_profile, genuine, previous)
+    report.officer_finding = "GENUINE" if genuine else "FALSE"
+    report.is_flagged_fake = not genuine
+    report.fake_recommendation = "GENUINE" if genuine else "REJECT"
+    db.add(CaseNote(id=str(uuid.uuid4()), report_id=report.id, officer_id=officer.id, is_internal=True,
+                    note_text=f"Marked {'genuine' if genuine else 'false'}: {reason}"))
+    db.add(AuditLog(id=str(uuid.uuid4()), report_id=report.id, action="MARKED_GENUINE" if genuine else "MARKED_FALSE",
+                    actor=officer.username, actor_id=officer.id, details={"reason": reason}))
+
 
 @router.post("/{report_id}/flag-fake")
-def flag_as_fake(
-    report_id: str,
-    reason: Optional[str] = Query(default=None),
-    db: Session = Depends(get_db),
-    officer: OfficerUser = Depends(require_officer),
-):
-    """Officer action: manually mark a report as fake."""
+def flag_as_fake(report_id: str, reason: str = Query(..., min_length=5, max_length=1000), db: Session = Depends(get_db),
+                 officer: OfficerUser = Depends(require_editor)):
+    """Officer finding that a complaint is false. Closes the case; a reason is required."""
     report = _get_report_or_404(report_id, db)
-
-    report.is_flagged_fake = True
-    report.fake_recommendation = "REJECT"
-    report.status = "CLOSED"
-    report.closed_at = datetime.utcnow()
-    report.closure_reason = reason or "Manually flagged as fake by officer"
-
-    db.add(CaseNote(
-        id=str(uuid.uuid4()),
-        report_id=report.id,
-        officer_id=officer.id,
-        note_text=f"Report manually flagged as FAKE. Reason: {reason or 'Not specified'}",
-        is_internal=True,
-    ))
-    db.add(AuditLog(
-        id=str(uuid.uuid4()),
-        report_id=report.id,
-        action="MANUALLY_FLAGGED_FAKE",
-        actor=officer.username,
-        actor_id=officer.id,
-        details={"reason": reason},
-    ))
+    _set_finding(report, False, reason, officer, db)
+    report.status, report.closed_at, report.closure_reason = "CLOSED", datetime.utcnow(), reason
     db.commit()
-    return {"success": True, "message": "Report flagged as fake and closed."}
+    return {"success": True}
 
 
 @router.post("/{report_id}/unflag-fake")
-def unflag_fake(
-    report_id: str,
-    reason: Optional[str] = Query(default=None),
-    db: Session = Depends(get_db),
-    officer: OfficerUser = Depends(require_officer),
-):
-    """Officer action: reverse a fake flag (genuine report incorrectly flagged)."""
+def mark_genuine(report_id: str, reason: str = Query(default="Verified by officer", max_length=1000), db: Session = Depends(get_db),
+                 officer: OfficerUser = Depends(require_editor)):
+    """Officer finding that a complaint is genuine. Restores suggested provisions and reopens a case closed as false."""
+    from services.ai_triage_service import AITriageService
     report = _get_report_or_404(report_id, db)
-
-    report.is_flagged_fake = False
-    report.fake_recommendation = "GENUINE"
-    report.status = "TRIAGED"
-    report.closed_at = None
-    report.closure_reason = None
-
-    db.add(AuditLog(
-        id=str(uuid.uuid4()),
-        report_id=report.id,
-        action="FAKE_FLAG_REVERSED",
-        actor=officer.username,
-        actor_id=officer.id,
-        details={"reason": reason},
-    ))
+    was_false = report.officer_finding == "FALSE"
+    _set_finding(report, True, reason, officer, db)
+    if not report.bns_sections:
+        report.bns_sections = AITriageService().analyze(report.incident_description).bns_sections
+    if was_false and report.status == "CLOSED":
+        report.status, report.closed_at, report.closure_reason = "TRIAGED", None, None
     db.commit()
-    return {"success": True, "message": "Fake flag removed. Case reopened."}
+    return {"success": True}
 
 
 # ─── Jurisdiction / Inter-State Forwarding (Phase 2) ─────────────────────────
@@ -459,8 +346,7 @@ def check_jurisdiction(
     officer: OfficerUser = Depends(require_officer),
 ):
     """Return the detected jurisdiction and forwarding recommendation for a case."""
-    from services.jurisdiction_service import jurisdiction_service
-    from config import settings
+    from services.jurisdiction_service import STATE_CYBER_CELL, jurisdiction_service
     report = _get_report_or_404(report_id, db)
 
     # Re-detect fresh (in case report predates jurisdiction feature)
@@ -471,6 +357,7 @@ def check_jurisdiction(
     )
     return {
         "case_number": report.case_number,
+        "states": sorted(STATE_CYBER_CELL),
         "host_station": settings.station_name,
         "host_state": settings.station_state,
         "detected_state": jur.detected_state,
@@ -493,14 +380,14 @@ def forward_case(
     target_state: Optional[str] = Query(default=None),
     reason: Optional[str] = Query(default=None),
     db: Session = Depends(get_db),
-    officer: OfficerUser = Depends(require_officer),
+    background_tasks: BackgroundTasks = None,
+    officer: OfficerUser = Depends(require_editor),
 ):
     """
     Forward a case to another state's cyber cell. If target_station/state are
     not provided, uses the auto-detected jurisdiction.
     """
     from services.jurisdiction_service import jurisdiction_service, STATE_CYBER_CELL
-    from config import settings
     report = _get_report_or_404(report_id, db)
 
     if report.is_forwarded:
@@ -522,6 +409,8 @@ def forward_case(
         target_state = jur.detected_state
         target_station = target_station or jur.jurisdiction_name
 
+    if target_state not in STATE_CYBER_CELL:
+        raise HTTPException(400, "Unknown state or union territory.")
     target_station = target_station or STATE_CYBER_CELL.get(target_state, f"{target_state} Cyber Cell")
 
     # Update report
@@ -558,22 +447,9 @@ def forward_case(
     ))
     db.commit()
 
-    # Notify complainant if email available
     if report.complainant_email:
-        try:
-            followup_service.send_status_update(
-                to_email=report.complainant_email,
-                name=report.complainant_name,
-                case_number=report.case_number,
-                status=f"FORWARDED to {target_station}",
-                risk_level=report.risk_level or "MEDIUM",
-                crime_category=report.crime_category or "Cybercrime",
-                assigned_officer=None,
-                station_name=settings.station_name,
-                hours_elapsed=0,
-            )
-        except Exception as e:
-            logger.warning(f"Forwarding notification email failed: {e}")
+        background_tasks.add_task(followup_service.send_status_update, report.complainant_email, report.complainant_name, report.case_number,
+                                  "ARCHIVED", None, f"Your case has been transferred to {target_station}.")
 
     return {
         "success": True,
@@ -634,12 +510,3 @@ def crime_trends(
             trends[cat][row.risk_level] += row.count
 
     return sorted(trends.values(), key=lambda x: x["total"], reverse=True)
-
-
-# ─── Helper ───────────────────────────────────────────────────────────────────
-
-def _get_report_or_404(report_id: str, db: Session) -> Report:
-    report = db.query(Report).filter(Report.id == report_id).first()
-    if not report:
-        raise HTTPException(404, f"Report {report_id} not found.")
-    return report

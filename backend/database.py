@@ -1,5 +1,5 @@
 """
-AutoJustice AI NEXUS - Database Layer
+AutoJustice Nexus - Database Layer
 
 Current default : SQLite  (zero-setup, single-file, ideal for demos/prototypes)
 Production path : PostgreSQL — change DATABASE_URL in .env, nothing else changes.
@@ -15,8 +15,7 @@ Migration checklist (SQLite → PostgreSQL):
   4. Done — all routes, models, and services work unchanged.
 """
 from sqlalchemy import create_engine
-from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import declarative_base, sessionmaker
 from config import settings
 
 # Auto-detect engine kwargs based on database dialect.
@@ -31,7 +30,7 @@ _is_sqlite = _db_url.startswith("sqlite")
 
 engine = create_engine(
     _db_url,
-    connect_args={"check_same_thread": False} if _is_sqlite else {},
+    connect_args={"check_same_thread": False, "timeout": 30} if _is_sqlite else {},
     # PostgreSQL connection pool settings (ignored by SQLite)
     pool_pre_ping=True,          # detect stale connections automatically
     pool_recycle=1800,           # recycle connections every 30 min
