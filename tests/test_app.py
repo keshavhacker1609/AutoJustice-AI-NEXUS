@@ -203,6 +203,21 @@ def test_verification_codes(client, monkeypatch):
     assert client.post("/api/auth/verify-otp", json={"email": "new@example.com", "otp": code}).status_code == 400     # single use
 
 
+def test_resend_falls_back_to_its_shared_sender(monkeypatch):
+    from types import SimpleNamespace
+    from services import mailer
+    monkeypatch.setattr(mailer, "settings", SimpleNamespace(
+        smtp_enabled=True, smtp_host="smtp.resend.com", smtp_from_email="me@gmail.com", smtp_username="x", smtp_password="k", app_name="App"))
+    senders = []
+
+    def post(url, json, **kwargs):
+        senders.append(json["from"])
+        return SimpleNamespace(status_code=403 if "gmail" in json["from"] else 200)
+    monkeypatch.setattr(mailer.httpx, "post", post)
+    assert mailer.send("a@example.com", "s", "h") == (True, "")
+    assert senders == ["App <me@gmail.com>", "App <onboarding@resend.dev>"]
+
+
 def test_codes_are_not_accepted_without_a_mail_service(client):
     assert client.post("/api/auth/send-otp", json={"email": "x@example.com"}).status_code == 503
 

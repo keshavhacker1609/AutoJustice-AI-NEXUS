@@ -11,6 +11,8 @@ from config import settings
 
 logger = logging.getLogger(__name__)
 
+RESEND_SHARED_SENDER = "onboarding@resend.dev"
+
 
 def mask(address: str) -> str:
     name, _, domain = address.partition("@")
@@ -33,10 +35,15 @@ def send(to: str, subject: str, html: str) -> Tuple[bool, str]:
                 json={"sender": {"name": settings.app_name, "email": sender}, "to": [{"email": to}], "subject": subject, "htmlContent": html})
             ok, reason = response.status_code in (200, 201, 202), f"Brevo returned {response.status_code}"
         elif "resend" in host:
-            response = httpx.post(
-                "https://api.resend.com/emails", timeout=15,
-                headers={"Authorization": f"Bearer {settings.smtp_password}"},
-                json={"from": f"{settings.app_name} <{sender}>", "to": [to], "subject": subject, "html": html})
+            # Resend accepts only senders on a verified domain; its shared address always
+            # works, but on an unverified account it reaches only the account owner.
+            for address in dict.fromkeys((sender, RESEND_SHARED_SENDER)):
+                response = httpx.post(
+                    "https://api.resend.com/emails", timeout=15,
+                    headers={"Authorization": f"Bearer {settings.smtp_password}"},
+                    json={"from": f"{settings.app_name} <{address}>", "to": [to], "subject": subject, "html": html})
+                if response.status_code not in (403, 422):
+                    break
             ok, reason = response.status_code in (200, 201), f"Resend returned {response.status_code}"
         else:
             message = MIMEMultipart("alternative")
