@@ -5,7 +5,7 @@
 FROM python:3.11-slim AS base
 
 # Tesseract with Hindi, a Devanagari font for PDFs, ffprobe for video metadata, curl for health checks
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get -o Acquire::Retries=8 update && apt-get -o Acquire::Retries=8 install -y --no-install-recommends \
     tesseract-ocr \
     tesseract-ocr-hin \
     tesseract-ocr-eng \
@@ -14,7 +14,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     libgl1 \
     libglib2.0-0 \
-    gcc \
     && rm -rf /var/lib/apt/lists/*
 
 # Set working directory
@@ -22,7 +21,7 @@ WORKDIR /app
 
 # Copy and install Python dependencies first (layer caching)
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --retries 10 --timeout 60 -r requirements.txt
 
 # Copy application code
 COPY backend/ ./backend/
