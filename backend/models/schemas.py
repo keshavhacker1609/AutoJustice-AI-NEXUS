@@ -110,6 +110,7 @@ class ReportResponse(BaseModel):
     risk_score: Optional[float]
     crime_category: Optional[str]
     crime_subcategory: Optional[str]
+    reported_type: Optional[str] = None
     ai_summary: Optional[str]
     entities: Optional[Dict[str, Any]]
     bns_sections: Optional[List[str]]

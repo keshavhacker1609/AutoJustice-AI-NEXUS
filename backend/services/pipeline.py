@@ -109,7 +109,7 @@ def process_report(report_id: str, frequency_note: str = "") -> None:
             report.forensics_summary = "\n".join(summaries) or None
         db.commit()
 
-        triage = triage_service.analyze(report.incident_description, evidence_text)
+        triage = triage_service.analyze(report.incident_description, evidence_text, report.reported_type)
         check = credibility.analyze(report.incident_description, evidence_text, report=report, db=db, evidence_count=len(files))
         flags, score, level = list(check.flags), check.authenticity_score, check.recommendation
         risk_level, risk_score = triage.risk_level, triage.risk_score

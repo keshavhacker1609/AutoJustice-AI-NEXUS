@@ -218,6 +218,31 @@ def test_resend_falls_back_to_its_shared_sender(monkeypatch):
     assert senders == ["App <me@gmail.com>", "App <onboarding@resend.dev>"]
 
 
+def test_mail_failure_is_explained_to_administrators_only(client, admin, monkeypatch):
+    from types import SimpleNamespace
+    from services import mailer
+    monkeypatch.setattr(mailer, "last_attempt", {"ok": None, "reason": ""})
+    monkeypatch.setattr(mailer.settings, "smtp_enabled", True)
+    monkeypatch.setattr(mailer.settings, "smtp_host", "smtp.resend.com")
+    monkeypatch.setattr(mailer.httpx, "post", lambda *a, **k: SimpleNamespace(status_code=403, json=lambda: {"message": "You can only send testing emails to your own address"}))
+    assert client.put("/api/auth/me/email", headers=admin, json={"email": "chief@example.com"}).status_code == 200
+    result = client.post("/api/auth/test-email", headers=admin).json()
+    assert not result["sent"] and "only send testing emails" in result["reason"]
+    public = client.post("/api/auth/send-otp", json={"email": "someone@example.com"})
+    assert public.status_code == 503 and "testing emails" not in public.text and "not a problem with your address" in public.text
+    assert 'id="mailNotice"' in client.get("/file").text
+
+
+def test_reported_type_settles_unclear_wording_and_only_raises_priority(client, admin, file_complaint):
+    unclear = "It has been going on for some weeks now and I really do not know whom to turn to about it."
+    child = case(client, admin, file_complaint(unclear, email="t1@example.com", incident_type="child"))
+    assert (child["crime_category"], child["risk_level"]) == ("Child Safety", "HIGH")
+    clear = case(client, admin, file_complaint(FRAUD + " Typed.", email="t2@example.com", incident_type="identity"))
+    assert (clear["crime_category"], clear["risk_level"]) == ("Financial Crime", "MEDIUM")
+    odd = case(client, admin, file_complaint(FRAUD + " Odd.", email="t3@example.com", incident_type="<script>"))
+    assert odd["crime_category"] == "Financial Crime"
+
+
 def test_codes_are_not_accepted_without_a_mail_service(client):
     assert client.post("/api/auth/send-otp", json={"email": "x@example.com"}).status_code == 503
 

@@ -18,6 +18,7 @@ from models.db_models import AuditLog, CaseNote, EvidenceFile, OfficerUser, Repo
 from models.schemas import PublicCaseStatus, ReportListItem, ReportResponse, SubmissionReceipt, _utc_iso
 from routers.auth import case_token, read_case_token, require_editor, require_officer, verified_contact
 from services import pipeline
+from services.ai_triage_service import REPORTED_TYPES
 from services.hash_service import HashService
 from services.upload_check import kind_of, problem_with
 
@@ -63,6 +64,7 @@ async def submit_report(
     digilocker_session_token: Optional[str] = Form(None),
     complainant_phone: Optional[str] = Form(None, max_length=20),
     complainant_address: Optional[str] = Form(None, max_length=1000),
+    incident_type: Optional[str] = Form(None, max_length=20),
     incident_date: Optional[str] = Form(None, max_length=50),
     incident_location: Optional[str] = Form(None, max_length=500),
     evidence_files: List[UploadFile] = File(default=[]),
@@ -110,6 +112,7 @@ async def submit_report(
         id=str(uuid.uuid4()), case_number=_new_case_number(db), complainant_name=name, complainant_phone=phone, complainant_email=email,
         complainant_address=(complainant_address or "").strip() or None, incident_description=description,
         incident_date=(incident_date or "").strip() or None, incident_location=(incident_location or "").strip() or None,
+        reported_type=incident_type if incident_type in REPORTED_TYPES else None,
         status="PROCESSING", submission_ip=client_ip(request), user_agent=request.headers.get("User-Agent", "")[:500],
         reporter_profile_id=profile.id if profile else None, reporter_trust_score=pipeline.trust.get_trust_score(profile),
         digilocker_verified=bool(identity), content_hash=HashService.hash_report_content(description, "", name))

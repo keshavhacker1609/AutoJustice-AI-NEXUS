@@ -1,4 +1,5 @@
 """Dashboard statistics, audit log and explanations for officers."""
+import os
 from datetime import datetime, timedelta
 from typing import List, Dict, Any
 
@@ -8,10 +9,11 @@ from sqlalchemy import func
 
 from database import get_db
 from models.db_models import Report, AuditLog, OfficerUser
-from config import settings
+from config import UPLOAD_PATH, settings
 from models.schemas import DashboardStats, RiskDistribution, _utc_iso
 from routers.auth import require_officer
 from routers.reports import list_item
+from services import mailer
 from services.ocr_service import OCRService
 
 router = APIRouter()
@@ -185,6 +187,8 @@ def system_health(db: Session = Depends(get_db), officer: OfficerUser = Depends(
         "station": settings.station_name,
         "assistant_enabled": bool(settings.gemini_enabled and settings.gemini_api_key),
         "text_recognition": OCRService.available(),
+        "email_enabled": settings.smtp_enabled, "email_ok": mailer.last_attempt["ok"], "email_reason": mailer.last_attempt["reason"],
+        "storage_temporary": bool(os.environ.get("SPACE_ID")) and not str(UPLOAD_PATH).startswith("/data") or str(UPLOAD_PATH).startswith("/tmp"),
         "submissions_last_hour": recent_submissions,
         "high_risk_last_24h": recent_high_risk,
         "pending_fir_generation": pending_firs,

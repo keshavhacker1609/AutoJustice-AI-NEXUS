@@ -24,7 +24,7 @@ from routers.digilocker import router as digilocker_router
 from middleware.rate_limiter import RateLimiterMiddleware
 from config import SECRET_KEY_IS_TEMPORARY, settings
 from routers import digilocker
-from services import category_model, pipeline
+from services import category_model, mailer, pipeline
 
 # ─── Logging ──────────────────────────────────────────────────────────────────
 logging.basicConfig(
@@ -165,7 +165,7 @@ async def citizen_portal(request: Request):
     return templates.TemplateResponse(
         request=request,
         name="citizen_portal.html",
-        context=page_context("file", digilocker=digilocker.available(), sms=settings.sms_enabled or settings.debug,
+        context=page_context("file", mail_ok=mailer.working(), digilocker=digilocker.available(), sms=settings.sms_enabled or settings.debug,
                              max_mb=settings.max_upload_size_mb, max_files=settings.max_files_per_report),
     )
 

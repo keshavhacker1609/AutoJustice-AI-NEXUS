@@ -48,6 +48,7 @@ class Report(Base):
     risk_score = Column(Float, nullable=True)
     crime_category = Column(String(100), nullable=True, index=True)
     crime_subcategory = Column(String(100), nullable=True)
+    reported_type = Column(String(20), nullable=True)         # what the complainant chose on the form
 
     # ─── Extracted Entities (for FIR) ─────────────────────────────────
     entities = Column(JSON, nullable=True)

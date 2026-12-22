@@ -29,6 +29,15 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 security = HTTPBearer(auto_error=False)
 
+class SendOTPRequest(BaseModel):
+    email: Optional[str] = None
+    phone: Optional[str] = None
+
+
+class VerifyOTPRequest(SendOTPRequest):
+    otp: str
+
+
 # ─── JWT Setup ───────────────────────────────────────────────────────────────
 try:
     from jose import JWTError, jwt
@@ -247,6 +256,29 @@ def change_password(payload: PasswordChange, db: Session = Depends(get_db), offi
     return {"success": True}
 
 
+@router.post("/test-email")
+def send_test_email(admin: OfficerUser = Depends(require_admin)):
+    """Administrator check of the mail setup; reports the provider's own explanation when it fails."""
+    if not admin.email:
+        raise HTTPException(400, "Add an email address to your account first.")
+    sent, reason = mailer.send(admin.email, f"Test message from {settings.app_name}", layout("Email is working", "<p>Verification codes can be sent.</p>"))
+    return {"sent": sent, "to": mailer.mask(admin.email), "reason": reason}
+
+
+@router.put("/me/email")
+def set_my_email(body: SendOTPRequest, db: Session = Depends(get_db), officer: OfficerUser = Depends(require_officer)):
+    """Set your own contact address."""
+    channel, address = _identify(body)
+    if channel != "email":
+        raise HTTPException(400, "Please enter a valid email address.")
+    if db.query(OfficerUser).filter(OfficerUser.email == address, OfficerUser.id != officer.id).first():
+        raise HTTPException(400, "Another officer already uses this address.")
+    officer.email = address
+    db.add(AuditLog(id=str(uuid.uuid4()), action="EMAIL_CHANGED", actor=officer.username, actor_id=officer.id))
+    db.commit()
+    return {"email": address}
+
+
 @router.post("/officers", response_model=OfficerResponse)
 def create_officer(
     payload: OfficerCreate,
@@ -334,15 +366,6 @@ OTP_MAX_ATTEMPTS = 5
 SESSION_TTL = 3600
 
 
-class SendOTPRequest(BaseModel):
-    email: Optional[str] = None
-    phone: Optional[str] = None
-
-
-class VerifyOTPRequest(SendOTPRequest):
-    otp: str
-
-
 def _identify(body: SendOTPRequest) -> tuple:
     """Return (channel, normalised identifier)."""
     if body.email and body.email.strip():
@@ -423,7 +446,7 @@ def send_otp(body: SendOTPRequest):
             sent = mailer.send(identifier, f"Your verification code for {settings.app_name}", _otp_email(otp))[0]
         else:
             sent = settings.debug
-        failure = "We could not send the email. Please check the address and try again shortly."
+        failure = "Our email service is not working at the moment, so we cannot send your code. This is not a problem with your address. Please try again later, or report at cybercrime.gov.in or on 1930."
     else:
         sent = _send_sms(identifier, otp) if settings.sms_enabled else settings.debug
         failure = "We could not send the SMS. Phone verification is optional; please continue with email."

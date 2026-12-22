@@ -13,9 +13,20 @@ _LEVELS = {"LOW": 0, "MEDIUM": 1, "HIGH": 2}
 _FLOOR = {"LOW": 0.20, "MEDIUM": 0.50, "HIGH": 0.80}
 UNSURE_BELOW = 0.45
 
+# Incident types offered on the complaint form: (category it suggests, lowest priority it allows).
+REPORTED_TYPES = {
+    "money": ("Financial Crime", "LOW"),
+    "scam": ("Cyber Fraud", "LOW"),
+    "threat": ("Extortion", "MEDIUM"),
+    "account": ("Data Breach", "LOW"),
+    "identity": ("Identity Theft", "LOW"),
+    "child": ("Child Safety", "HIGH"),
+    "other": (None, "LOW"),
+}
+
 
 class AITriageService:
-    def analyze(self, description: str, evidence_text: str = "") -> TriageResult:
+    def analyze(self, description: str, evidence_text: str = "", reported_type: str = None) -> TriageResult:
         result = analyse(description)
         engine = "local"
 
@@ -31,6 +42,9 @@ class AITriageService:
                     result.risk_level = opinion["risk_level"]
                     result.risk_score = _FLOOR[result.risk_level]
                     result.risk_reasons = [opinion.get("reason") or "Assistant opinion"]
+
+        if result.quality != "REJECT":
+            self._use_reported_type(result, reported_type)
 
         entities = dict(result.entities)
         self._add_evidence_leads(entities, evidence_text)
@@ -48,6 +62,17 @@ class AITriageService:
             ai_summary=result.summary, entities=entities,
             bns_sections=self._sections(result),
         )
+
+    @staticmethod
+    def _use_reported_type(result: TextAnalysis, reported_type: str) -> None:
+        """The complainant's own choice settles the category when the wording is unclear, and can only raise priority."""
+        category, floor = REPORTED_TYPES.get(reported_type or "", (None, "LOW"))
+        if category and category != result.category and result.category_confidence < UNSURE_BELOW:
+            result.category = result.subcategory = category
+            result.category_reasons = ["chosen by the complainant; the wording alone is unclear"]
+        if _LEVELS[floor] > _LEVELS[result.risk_level]:
+            result.risk_level, result.risk_score = floor, _FLOOR[floor]
+            result.risk_reasons = ["The complainant reported harm to a child" if floor == "HIGH" else "The complainant reported a threat"]
 
     @staticmethod
     def _sections(result: TextAnalysis):
