@@ -1,8 +1,9 @@
-<div class="helpline"><div class="wide"><a href="tel:1930">1930</a> <span data-i18n="helpline_text">Money just taken? Call now, before anything else. Banks can sometimes stop the transfer.</span></div></div>
+<div class="helpline" id="numbers" data-helpline="{{ helpline }}" data-emergency="{{ emergency }}" data-child="{{ child_helpline }}"><div class="wide"><a href="tel:{{ helpline }}">{{ helpline }}</a> <span data-i18n="helpline_text">Money just taken? Call now, before anything else. Banks can sometimes stop the transfer.</span></div></div>
 <header class="site-header"><div class="wide">
-  <a class="site-name" href="/"><img src="/static/icons/mark.svg" alt="" width="42" height="42"><div><strong data-i18n="portal_name">AutoJustice Nexus</strong><span>{{ station_name }}</span></div></a>
+  <a class="site-name" href="/"><img src="/static/icons/mark.svg" alt="" width="40" height="40"><div><strong data-i18n="portal_name">AutoJustice Nexus</strong><span>{{ station_name }}</span></div></a>
   <nav class="site-nav" aria-label="Main">
     <a href="/file" {% if page == "file" %}aria-current="page"{% endif %} data-i18n="file_nav">File a complaint</a>
+    <a href="/account" {% if page == "account" %}aria-current="page"{% endif %} data-i18n="account_nav">My complaints</a>
     <a href="/track" {% if page == "track" %}aria-current="page"{% endif %} data-i18n="track_case_nav">Track case</a>
     <a href="/login" data-i18n="officer_login">Officer sign in</a>
     <div id="lang-switcher"></div>

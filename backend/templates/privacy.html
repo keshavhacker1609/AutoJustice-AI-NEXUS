@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+{% set title = "Privacy" %}{% include "_head.html" %}
+</head>
+<body>
+{% include "_header.html" %}
+<main class="page prose">
+  <h1>Privacy</h1>
+  <p class="lead">What we collect when you file a complaint, who sees it, and what you can ask us to do.</p>
+  <h2>What we collect</h2>
+  <ul>
+    <li>Your name, email address, and the phone number and address you give</li>
+    <li>Your account of the incident and the files you send, including details stored inside photos such as time and place</li>
+    <li>An identity document: {{ documents | join(", ") }}</li>
+    <li>The internet address and browser used to file, to detect misuse</li>
+  </ul>
+  <h2>Your identity document</h2>
+  <p>An officer compares the document with the details you typed. The image is deleted as soon as the officer decides. We keep the type of document, its last four characters, a coded value that shows whether the same document was used on another account, who checked it and when.</p>
+  <p>Please do not send your Aadhaar number or a copy of your Aadhaar card. We do not accept it.</p>
+  <h2>Why we use it</h2>
+  <p>To register and investigate your complaint, to contact you about it, and to find other complaints that name the same suspect. We do not use it for advertising and we do not sell it.</p>
+  <h2>Who sees it</h2>
+  <ul>
+    <li>Officers of {{ station_name }}. Every time an officer opens your case, it is recorded.</li>
+    <li>Another police station, if the case is transferred there</li>
+    <li>The company that delivers our email and text messages. It receives your address or number and the message, which never contains your complaint.</li>
+    {% if assistant %}<li>Google, whose Gemini service reads complaints that our own system could not classify</li>{% endif %}
+  </ul>
+  <p>Anyone who has your case number can see the progress of the case, but not your name, your statement or your files.</p>
+  <h2>How long we keep it</h2>
+  <p>For as long as the case and the law require. A complaint and its evidence cannot be deleted while they may be needed for an investigation or a court.</p>
+  <h2>Your choices</h2>
+  <ul>
+    <li><a href="/account">Sign in</a> to see your complaints and download everything we hold about you</li>
+    <li>Ask us to correct a mistake or to stop using your data where the law allows{% if grievance %}: {{ grievance }}{% else %}, by contacting {{ station_name }}{% if station_address %}, {{ station_address }}{% endif %}{% endif %}</li>
+  </ul>
+  <p class="small muted">Version {{ consent_version }}</p>
+</main>
+{% include "_footer.html" %}
+<script type="module">import { initI18n } from '/static/js/i18n.js'; initI18n();</script>
+</body>
+</html>

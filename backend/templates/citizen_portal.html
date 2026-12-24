@@ -18,7 +18,7 @@
   <div class="filing" id="wizard">
     <form id="form" novalidate>
       <h1 class="visually-hidden" data-i18n="file_complaint_heading">File a cybercrime complaint</h1>
-      {% if not mail_ok %}<div class="note error" id="mailNotice" data-i18n="mail_down">Our email service is not working at the moment, so a complaint may not go through here. Please report at cybercrime.gov.in or call 1930.</div>{% endif %}
+      {% if not mail_ok %}<div class="note error" id="mailNotice" data-i18n="mail_down">Our email service is not working at the moment, so a complaint may not go through here. Please report at cybercrime.gov.in or call {{ helpline }}.</div>{% endif %}
       <div class="progress"><span id="stepText" aria-live="polite"></span><span class="track"><i id="stepBar"></i></span></div>
       <div id="message" class="note error" role="alert" hidden></div>
 
@@ -89,6 +89,7 @@
           <button type="button" class="btn link" id="emailChange" data-i18n="change_email_btn">Use a different address</button>
         </div>
         <p class="note ok" id="emailDone" hidden></p>
+        <button type="button" class="btn link" id="useOther" hidden data-i18n="change_email_btn">Use a different address</button>
 
         {% if sms %}
         <details id="phonePanel">
@@ -131,7 +132,7 @@
         <h2 data-i18n="review_title">Check your complaint</h2>
         <dl class="facts" id="review"></dl>
         <p class="note warn" style="margin-top:22px" data-i18n="false_info_notice">Knowingly giving false information to a public servant is an offence under section 217 of the Bharatiya Nyaya Sanhita.</p>
-        <label style="font-weight:400"><input type="checkbox" id="declare"><span data-i18n="declaration">What I have written is true to the best of my knowledge.</span></label>
+        <label class="check"><input type="checkbox" id="declare"><span><span data-i18n="declaration">What I have written is true to the best of my knowledge.</span> <span data-i18n="consent_text">I agree that the police may use these details to investigate this complaint.</span> <a href="/privacy" target="_blank" rel="noopener" data-i18n="privacy_nav">Privacy</a></span></label>
         <div class="actions"><button type="button" class="btn" data-back data-i18n="back_btn">Back</button><button type="submit" class="btn primary" id="submit" data-i18n="submit_btn">Submit complaint</button></div>
       </section>
     </form>
@@ -152,11 +153,14 @@
     <h2 data-i18n="receipt_title">Complaint received</h2>
     <p class="muted" data-i18n="your_case_number">Your case number</p>
     <p class="case-number" id="caseNumber"></p>
-    <p data-i18n="receipt_next">Write this number down. An officer will review your complaint and may contact you. We have also sent the number to your email.</p>
+    <p data-i18n="receipt_next">Write this number down. We have also sent it to your email.</p>
+    <div class="next-step" id="nextStep"><h3 data-i18n="next_title">One more step: confirm your identity</h3><p data-i18n="next_text">Your complaint is saved. It is registered once an officer has checked your identity document.</p>
+      <a class="btn primary" href="/account" data-i18n="id_title">Confirm your identity</a></div>
+    <p class="note ok" id="nextDone" hidden data-i18n="next_done">Your identity is already confirmed, so this complaint is being registered.</p>
     <div id="rejected" class="note warn" hidden></div>
     <div class="actions">
-      <button type="button" class="btn primary" id="download" data-i18n="download_ack">Download acknowledgement (PDF)</button>
-      <a class="btn" id="trackLink" data-i18n="track_this_case">Track this case</a>
+      <button type="button" class="btn" id="download" data-i18n="download_ack">Download acknowledgement (PDF)</button>
+      <a class="btn" href="/account" data-i18n="open_account">Open my complaints</a>
     </div>
     <p class="small muted" style="margin-top:20px"><span data-i18n="hash_label">Complaint fingerprint (SHA-256):</span> <span class="mono" id="hash"></span></p>
   </section>

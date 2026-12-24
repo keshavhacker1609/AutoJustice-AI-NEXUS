@@ -21,6 +21,7 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from config import settings
+from services import site
 from services.legal_reference import ELECTRONIC_EVIDENCE
 
 logger = logging.getLogger(__name__)
@@ -130,7 +131,8 @@ class ComplaintReportGenerator:
         story.append(_grid([
             ("Case number", d.get("case_number")), ("Received", format_ist(d.get("created_at"))),
             ("Priority", d.get("risk_level")), ("Category", d.get("crime_category")),
-            ("Type", d.get("crime_subcategory")), ("Assigned to", d.get("assigned_officer") or "Unassigned"),
+            ("Type", d.get("crime_subcategory")), ("Registered", format_ist(d["registered_at"]) if d.get("registered_at") else "Not yet: identity not confirmed"),
+            ("Assigned to", d.get("assigned_officer") or "Unassigned"),
         ], s))
         story += self._complainant(d, s) + self._incident(d, s)
 
@@ -168,11 +170,12 @@ class ComplaintReportGenerator:
         """Copy for the complainant: what they submitted, with file hashes and no internal assessment."""
         d, s = report_data, _styles()
         story = self._header("Complaint acknowledgement", d, s)
-        story.append(_grid([("Case number", d.get("case_number")), ("Received", format_ist(d.get("created_at")))], s))
+        story.append(_grid([("Case number", d.get("case_number")), ("Received", format_ist(d.get("created_at"))),
+                             ("Registered", format_ist(d["registered_at"]) if d.get("registered_at") else "Not yet: confirm your identity")], s))
         story += self._complainant(d, s) + self._incident(d, s) + self._evidence(d, s, internal=False)
         story.append(_p("What to do next", s["head"]))
         story.append(_p(
-            "Keep this case number. If money was taken, call 1930 as soon as possible and inform your bank in writing. "
+            f"Keep this case number. If money was taken, call {site.get('helpline_number')} as soon as possible and inform your bank in writing. "
             "Keep the original messages, files and devices; do not delete or edit them.\n"
             "This acknowledgement is not a First Information Report (FIR).", s["body"]))
         return self._build(story, output_path, d, "Complaint acknowledgement")
@@ -186,8 +189,12 @@ class ComplaintReportGenerator:
         verified = []
         if d.get("complainant_email"):
             verified.append("email")
+        if d.get("phone_verified"):
+            verified.append("mobile")
         if d.get("digilocker_verified"):
-            verified.append("DigiLocker identity")
+            verified.append("identity (DigiLocker)")
+        elif d.get("identity"):
+            verified.append(f"identity {d['identity']}")
         return [_p("Complainant", s["head"]), _grid([
             ("Name", d.get("complainant_name")), ("Phone", d.get("complainant_phone")), ("Email", d.get("complainant_email")),
             ("Verified", ", ".join(verified) or "No"), ("Address", d.get("complainant_address")),

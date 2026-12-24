@@ -130,8 +130,8 @@ class JurisdictionService:
         if not scores:
             # No match — assume host jurisdiction
             return JurisdictionResult(
-                detected_state=settings.station_state,
-                detected_district=settings.station_district,
+                detected_state=settings.station_state or None,
+                detected_district=settings.station_district or None,
                 jurisdiction_name=settings.station_name,
                 confidence=0.0,
                 requires_forwarding=False,
@@ -155,7 +155,8 @@ class JurisdictionService:
 
         host_state = (settings.station_state or "").strip().lower()
         requires_forwarding = bool(
-            top_state.lower() != host_state
+            host_state                       # nothing to compare with until the station's state is set
+            and top_state.lower() != host_state
             and confidence >= 0.70
         )
 

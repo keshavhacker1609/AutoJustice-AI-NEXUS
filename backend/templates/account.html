@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+{% set title = "My complaints" %}{% include "_head.html" %}
+  <meta name="robots" content="noindex">
+</head>
+<body data-max-mb="{{ max_mb }}">
+<a class="skip" href="#main">Skip to content</a>
+{% include "_header.html" %}
+<main id="main" class="page account">
+  <section id="signIn" hidden>
+    <h1 data-i18n="account_nav">My complaints</h1>
+    <p class="lead" data-i18n="signin_lead">Sign in with the email address you used to file. There is no password.</p>
+    {% if not mail_ok %}<div class="note error" data-i18n="mail_down">Our email service is not working at the moment, so a complaint may not go through here. Please report at cybercrime.gov.in or call {{ helpline }}.</div>{% endif %}
+    <div class="panel">
+      <form id="emailForm" class="field"><label for="email" data-i18n="email_label">Email address</label>
+        <div class="inline"><input type="email" id="email" autocomplete="email" maxlength="254" required><button class="btn primary" id="send" data-i18n="send_otp_btn">Send code</button></div></form>
+      <form id="codeForm" class="field" hidden><label for="code" data-i18n="enter_otp_label">Enter the 6-digit code</label>
+        <p class="hint" data-i18n="otp_sent_sub">Check your inbox and spam folder. The code is valid for 5 minutes.</p>
+        <div class="inline" style="max-width:340px"><input class="code" id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required><button class="btn primary" data-i18n="sign_in">Sign in</button></div></form>
+      <p class="field-error" id="signInError" role="alert" hidden></p>
+    </div>
+  </section>
+  <section id="account" hidden>
+    <div class="work-head"><div><h1 data-i18n="account_nav">My complaints</h1><p class="muted" id="who"></p></div>
+      <a class="btn" href="/file" data-i18n="file_nav">File a complaint</a></div>
+    <div id="view" aria-live="polite"></div>
+    <p class="account-tools"><button class="btn link" id="exportData" data-i18n="export_data">Download my data</button><button class="btn link" id="signOut" data-i18n="sign_out">Sign out</button><button class="btn link" id="signOutAll" data-i18n="sign_out_all">Sign out on all devices</button></p>
+  </section>
+</main>
+{% include "_footer.html" %}
+<script type="module" src="/static/js/account.js"></script>
+</body>
+</html>

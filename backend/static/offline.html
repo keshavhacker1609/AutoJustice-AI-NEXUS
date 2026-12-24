@@ -10,7 +10,7 @@
 <main class="narrow">
   <h1>We cannot connect</h1>
   <p>Your internet may be off, or this site may be starting up. The page opens by itself as soon as it can.</p>
-  <p>To report financial fraud right now, call <strong>1930</strong>. In an emergency call <strong>112</strong>.</p>
+  <p>To report financial fraud right now, call <strong>{helpline}</strong>. In an emergency call <strong>{emergency}</strong>.</p>
   <button class="btn primary" onclick="location.reload()">Try again</button>
 </main>
 <script>setInterval(() => fetch('/api/health', { cache: 'no-store' }).then((r) => { if (r.ok) location.reload(); }).catch(() => {}), 4000);</script>

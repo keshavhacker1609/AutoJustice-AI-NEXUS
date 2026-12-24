@@ -1,4 +1,5 @@
 <footer class="site-footer"><div class="wide">
-  <div><strong>{{ station_name }}</strong><br>{{ station_address }}</div>
-  <div><span data-i18n="footer_note">You can also report cybercrime on the national portal at</span> <a href="https://cybercrime.gov.in" rel="noopener">cybercrime.gov.in</a></div>
+  <div><strong>{{ station_name }}</strong>{% if station_address %}<br>{{ station_address }}{% endif %}{% if station_phone %}<br><a href="tel:{{ station_phone | replace(' ', '') }}">{{ station_phone }}</a>{% endif %}{% if grievance %}<br><span data-i18n="grievance">Grievance officer:</span> {{ grievance }}{% endif %}</div>
+  <nav aria-label="Policies"><a href="/privacy" data-i18n="privacy_nav">Privacy</a><a href="/terms" data-i18n="terms_nav">Terms of use</a><a href="/accessibility" data-i18n="access_nav">Accessibility</a></nav>
+  <div class="footer-note">{% if service_notice %}<span>{{ service_notice }}</span> {% endif %}<span data-i18n="footer_note">You can also report cybercrime on the national portal at</span> <a href="https://cybercrime.gov.in" rel="noopener">cybercrime.gov.in</a></div>
 </div></footer>

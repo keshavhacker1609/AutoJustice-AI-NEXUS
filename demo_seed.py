@@ -14,7 +14,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent / "backend"))
 os.chdir(Path(__file__).parent / "backend")
 
+from config import settings
 from database import engine, Base, SessionLocal
+
+if not settings.database_url.startswith("sqlite"):
+    sys.exit("These are made-up cases. They can only be added to a local SQLite database.")
 from models.db_models import Report, AuditLog
 
 Base.metadata.create_all(bind=engine)

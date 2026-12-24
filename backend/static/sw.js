@@ -1,6 +1,6 @@
 /* Offline support. Only public, static files are cached; never API responses or officer pages. */
-const CACHE = 'autojustice-v4';
-const SHELL = ['/offline.html', '/static/css/main.css', '/static/fonts/mukta-latin-400-normal.woff2', '/static/fonts/mukta-latin-700-normal.woff2'];
+const CACHE = 'autojustice-v5';
+const SHELL = ['/offline.html', '/static/css/main.css', '/static/fonts/mukta-latin-400-normal.woff2', '/static/fonts/mukta-latin-600-normal.woff2'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));

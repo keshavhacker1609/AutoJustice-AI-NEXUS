@@ -53,8 +53,10 @@ class OCRService:
                 logger.warning("Tesseract is not available; text will not be read from images")
         return cls._available
 
-    def extract_text(self, file_path) -> Tuple[str, float]:
-        """Return (text, confidence 0-1). Empty text means nothing could be read."""
+    def extract_text(self, file_path, every_word: bool = False) -> Tuple[str, float]:
+        """Return (text, confidence 0-1). Empty text means nothing could be read.
+
+        every_word keeps words read with low confidence, such as document numbers, which match no dictionary."""
         path = Path(file_path)
         suffix = path.suffix.lower()
         try:
@@ -66,7 +68,7 @@ class OCRService:
                 text, confidence = "", 0.0
                 if self.available():
                     with Image.open(path) as image:
-                        text, confidence = self._read_image(image)
+                        text, confidence = self._read_image(image, 0 if every_word else MIN_WORD_CONFIDENCE)
                 if not text:
                     transcript = ai_assist.read_text(path)
                     if transcript:
@@ -96,7 +98,7 @@ class OCRService:
             grey = ImageOps.invert(grey)
         return ImageOps.autocontrast(grey, cutoff=1)
 
-    def _read_image(self, image: Image.Image) -> Tuple[str, float]:
+    def _read_image(self, image: Image.Image, lowest: float = MIN_WORD_CONFIDENCE) -> Tuple[str, float]:
         prepared = self._prepare(image)
         best_text, best_confidence, best_score = "", 0.0, 0.0
         for mode in (3, 11, 6):
@@ -110,7 +112,7 @@ class OCRService:
             for i, word in enumerate(data["text"]):
                 confidence = float(data["conf"][i])
                 amount = _AMOUNT.match(word.strip())
-                if not word.strip() or (confidence < MIN_WORD_CONFIDENCE and not amount):
+                if not word.strip() or (confidence < lowest and not amount):
                     continue
                 if amount and amount.group(1) and confidence < 60:
                     word = "₹" + amount.group(2)

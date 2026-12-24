@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+{% set title = "Terms of use" %}{% include "_head.html" %}
+</head>
+<body>
+{% include "_header.html" %}
+<main class="page prose">
+  <h1>Terms of use</h1>
+  <h2>In an emergency</h2>
+  <p>This site is not monitored every minute. If someone is in danger, call <a href="tel:{{ emergency }}">{{ emergency }}</a>. If money has just been taken, call <a href="tel:{{ helpline }}">{{ helpline }}</a>. For a child at risk, call <a href="tel:{{ child_helpline }}">{{ child_helpline }}</a>.</p>
+  <h2>When a complaint is registered</h2>
+  <p>You get a case number as soon as you file. The complaint is registered once your identity has been confirmed. Complaints about serious threats or large losses go to an officer without waiting for that.</p>
+  <p>A registered complaint on this site is not a First Information Report. An officer decides whether an FIR must be recorded, and you may ask for one at any police station.</p>
+  <h2>What we ask of you</h2>
+  <ul>
+    <li>File in your own name, and use your own identity document</li>
+    <li>Tell the truth. Knowingly giving false information to a public servant is an offence under section 217 of the Bharatiya Nyaya Sanhita.</li>
+    <li>Send only files that relate to the complaint. Do not send sexual images of children, not even as evidence. Give us the link instead.</li>
+    <li>Never write a PIN, one-time password, card number or password</li>
+  </ul>
+  <h2>Automatic sorting</h2>
+  <p>Software sorts complaints by type and urgency so that officers see the most urgent first. It does not decide any case. Officers can change every result.</p>
+  <h2>About this service</h2>
+  <p>{{ station_name }}{% if station_address %}, {{ station_address }}{% endif %}. {{ service_notice }} The national cybercrime portal is <a href="https://cybercrime.gov.in" rel="noopener">cybercrime.gov.in</a>.</p>
+</main>
+{% include "_footer.html" %}
+<script type="module">import { initI18n } from '/static/js/i18n.js'; initI18n();</script>
+</body>
+</html>

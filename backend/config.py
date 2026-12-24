@@ -20,6 +20,12 @@ class Settings(BaseSettings):
     expose_docs: bool = Field(default=False)
     secret_key: str = Field(default="")
 
+    # Encrypts stored files and seals the audit log. Any long random text. If it is lost, encrypted files cannot be read.
+    data_key: str = Field(default="")
+    evidence_store: str = Field(default="auto")            # auto | disk | database
+    require_phone: str = Field(default="auto")             # auto (when SMS works) | yes | no
+    service_notice: str = Field(default="This is not a Government of India website.")
+
     # ─── JWT Authentication ────────────────────────────────────────────
     jwt_algorithm: str = Field(default="HS256")
     jwt_access_token_expire_minutes: int = Field(default=480)   # 8 hours for officers
@@ -86,10 +92,14 @@ class Settings(BaseSettings):
 
     # ─── Police Station Identity ──────────────────────────────────────
     station_name: str = Field(default="Cyber Crime Police Station")
-    station_address: str = Field(default="Commissioner Office, Cyber Cell")
+    station_address: str = Field(default="")
     station_code: str = Field(default="CC-001")
-    station_state: str = Field(default="Maharashtra")
-    station_district: str = Field(default="Mumbai City")
+    station_state: str = Field(default="")
+    station_district: str = Field(default="")
+
+    @property
+    def phone_required(self) -> bool:
+        return self.require_phone == "yes" or (self.require_phone == "auto" and self.sms_enabled)
 
     @property
     def mail_enabled(self) -> bool:

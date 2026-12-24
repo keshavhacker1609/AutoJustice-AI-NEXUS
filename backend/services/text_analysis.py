@@ -19,7 +19,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
-from services import category_model
+from services import category_model, site
 
 CATEGORIES = [
     "Child Safety", "Data Breach", "Extortion", "Impersonation", "Identity Theft",
@@ -27,8 +27,6 @@ CATEGORIES = [
 ]
 
 MIN_CONFIDENCE = 0.25   # below this, with no rule match, a complaint is left for an officer to categorise
-HIGH_LOSS = 100_000     # rupees: loss at or above this is HIGH
-MEDIUM_LOSS = 1_000     # rupees: loss at or above this is MEDIUM
 
 _DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
 
@@ -446,11 +444,11 @@ def _grade_risk(category: str, signals: List[str], loss: int, no_loss: bool, usa
         high.append("Personal records of other people exposed")
     if "illegal_trade" in present:
         high.append("Prohibited goods offered for sale")
-    if loss >= HIGH_LOSS:
+    if loss >= site.get("high_loss"):
         high.append(f"Reported loss of {_format_inr(loss)}")
 
     if not high:
-        if loss >= MEDIUM_LOSS:
+        if loss >= site.get("medium_loss"):
             medium.append(f"Reported loss of {_format_inr(loss)}")
         if "account_takeover" in present and category == "Data Breach":
             medium.append("Account is under someone else's control")

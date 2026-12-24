@@ -11,8 +11,11 @@ pinned: false
 
 Cybercrime complaint intake and case management for a police cyber cell.
 
-- **Citizens** verify their email, file a complaint with evidence, get a case number, and track progress.
-- **Officers** get each complaint sorted by category and priority with reasons, extracted leads (phone numbers, UPI IDs, links, amounts), text read from screenshots, evidence integrity checks, and a PDF report.
+- **Citizens** sign in with an emailed code, file a complaint with evidence, confirm their identity once, then follow the case, add evidence and exchange messages with the officer.
+- **Only verified complaints are registered.** An officer compares a driving licence, voter ID, passport or PAN card with the details typed; the image is then deleted. High priority complaints reach officers at once, marked as unconfirmed. Aadhaar is never collected.
+- **Officers** get each complaint sorted by category and priority with reasons, extracted leads (phone numbers, UPI IDs, links, amounts), text read from screenshots, evidence integrity checks, and a PDF report. They also get response deadlines, other cases naming the same suspect, and a list of repeated suspects.
+- **Administrators** set the station's details, helpline numbers, deadlines, thresholds and legal provisions in Settings; none of these is fixed in the code.
+- **Security:** two-step sign-in, lockout after repeated failures, encrypted evidence, and an audit log in which later changes can be detected.
 
 Analysis runs on your own server and needs no external service. Google Gemini can be switched on as an optional second opinion.
 
@@ -32,18 +35,20 @@ python run.py
 
 Open http://localhost:8000 for the complaint form and http://localhost:8000/login for officers. If `DEFAULT_ADMIN_PASSWORD` is blank, the first administrator's password is printed once in the log.
 
-To try it without a mail service, set `DEBUG=true`; verification codes then appear in the log. For sample cases, run `python run_demo.py`.
+To try it without a mail service, set `DEBUG=true`; verification codes then appear in the log. For sample cases in a local SQLite database, run `python demo_seed.py`.
 
 ## Settings that matter in production
 
 | Setting | Why |
 |---|---|
 | `SECRET_KEY` | Signs officer sessions. Without it, officers are signed out at every restart. |
-| `DEFAULT_ADMIN_PASSWORD` | First administrator, used only when the database is empty. |
+| `DATA_KEY` | Encrypts evidence and identity documents and seals the audit log. Keep a copy: files cannot be opened without it. |
+| `DEFAULT_ADMIN_PASSWORD` | First administrator, used only when the database is empty. It must be changed at the first sign-in. |
 | `DATABASE_URL` | Use PostgreSQL. |
 | `BREVO_API_KEY` | Required: complaints cannot be filed unless email codes can be sent. Steps in [SETUP.md](SETUP.md). |
 | `TRUST_PROXY` | `true` behind a proxy (already set in the Docker image), otherwise `false`. |
-| `UPLOAD_DIR` | Must be on permanent storage. Evidence on temporary disks is lost at restart. |
+| `EVIDENCE_STORE` | `auto` keeps evidence in PostgreSQL. With `disk`, `UPLOAD_DIR` must be on permanent storage. |
+| `REQUIRE_PHONE` | `auto` requires a confirmed mobile number whenever an SMS provider is set. |
 | `DEBUG` | Must be `false`. |
 | `GEMINI_ENABLED` | `true` sends uncertain complaints and evidence images to Google. Get approval first. |
 

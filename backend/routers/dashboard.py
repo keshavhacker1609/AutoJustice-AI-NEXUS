@@ -1,5 +1,4 @@
 """Dashboard statistics, audit log and explanations for officers."""
-import os
 from datetime import datetime, timedelta
 from typing import List, Dict, Any
 
@@ -8,12 +7,12 @@ from sqlalchemy.orm import Session
 from sqlalchemy import func
 
 from database import get_db
-from models.db_models import Report, AuditLog, OfficerUser
-from config import UPLOAD_PATH, settings
+from models.db_models import AuditLog, CaseMessage, Citizen, OfficerUser, Report
+from config import SECRET_KEY_IS_TEMPORARY, settings
 from models.schemas import DashboardStats, RiskDistribution, _utc_iso
 from routers.auth import require_officer
-from routers.reports import list_item
-from services import mailer
+from routers.reports import IN_SCOPE, list_item, overdue_condition
+from services import mailer, storage
 from services.ocr_service import OCRService
 
 router = APIRouter()
@@ -27,6 +26,10 @@ def _today_start_utc() -> datetime:
     return (datetime.utcnow() + IST).replace(hour=0, minute=0, second=0, microsecond=0) - IST
 
 
+def _count(db: Session):
+    return db.query(func.count(Report.id)).filter(IN_SCOPE)
+
+
 @router.get("/stats", response_model=DashboardStats)
 def get_dashboard_stats(db: Session = Depends(get_db), officer: OfficerUser = Depends(require_officer)):
     """
@@ -37,20 +40,20 @@ def get_dashboard_stats(db: Session = Depends(get_db), officer: OfficerUser = De
     today_start = _today_start_utc()
 
     # ── Core counts ───────────────────────────────────────────────────
-    total = db.query(func.count(Report.id)).scalar() or 0
-    pending = db.query(func.count(Report.id)).filter(Report.status == "PENDING").scalar() or 0
-    processing = db.query(func.count(Report.id)).filter(Report.status == "PROCESSING").scalar() or 0
-    firs_gen = db.query(func.count(Report.id)).filter(Report.fir_path.isnot(None)).scalar() or 0
-    fake_flagged = db.query(func.count(Report.id)).filter(Report.fake_recommendation.in_(("REVIEW", "REJECT")), Report.officer_finding.is_(None), Report.status.notin_(FINISHED)).scalar() or 0
-    under_inv = db.query(func.count(Report.id)).filter(Report.status == "UNDER_INVESTIGATION").scalar() or 0
+    total = _count(db).scalar() or 0
+    pending = _count(db).filter(Report.status == "PENDING").scalar() or 0
+    processing = _count(db).filter(Report.status == "PROCESSING").scalar() or 0
+    firs_gen = _count(db).filter(Report.fir_path.isnot(None)).scalar() or 0
+    fake_flagged = _count(db).filter(Report.fake_recommendation.in_(("REVIEW", "REJECT")), Report.officer_finding.is_(None), Report.status.notin_(FINISHED)).scalar() or 0
+    under_inv = _count(db).filter(Report.status == "UNDER_INVESTIGATION").scalar() or 0
 
     # ── Risk distribution ─────────────────────────────────────────────
-    high_count = db.query(func.count(Report.id)).filter(Report.risk_level == "HIGH", Report.status.notin_(FINISHED)).scalar() or 0
-    medium_count = db.query(func.count(Report.id)).filter(Report.risk_level == "MEDIUM", Report.status.notin_(FINISHED)).scalar() or 0
-    low_count = db.query(func.count(Report.id)).filter(Report.risk_level == "LOW", Report.status.notin_(FINISHED)).scalar() or 0
+    high_count = _count(db).filter(Report.risk_level == "HIGH", Report.status.notin_(FINISHED)).scalar() or 0
+    medium_count = _count(db).filter(Report.risk_level == "MEDIUM", Report.status.notin_(FINISHED)).scalar() or 0
+    low_count = _count(db).filter(Report.risk_level == "LOW", Report.status.notin_(FINISHED)).scalar() or 0
 
     # ── Today's HIGH risk ─────────────────────────────────────────────
-    high_today = db.query(func.count(Report.id)).filter(
+    high_today = _count(db).filter(
         Report.risk_level == "HIGH",
         Report.created_at >= today_start
     ).scalar() or 0
@@ -60,7 +63,7 @@ def get_dashboard_stats(db: Session = Depends(get_db), officer: OfficerUser = De
         Report.crime_category,
         func.count(Report.id).label("count")
     ).filter(
-        Report.crime_category.isnot(None)
+        IN_SCOPE, Report.crime_category.isnot(None)
     ).group_by(Report.crime_category).order_by(func.count(Report.id).desc()).limit(8).all()
 
     top_categories = [
@@ -75,7 +78,7 @@ def get_dashboard_stats(db: Session = Depends(get_db), officer: OfficerUser = De
         daily_data[day] = {"date": day, "total": 0, "high": 0, "medium": 0, "low": 0}
 
     recent_all = db.query(Report.created_at, Report.risk_level).filter(
-        Report.created_at >= today_start - timedelta(days=13)
+        IN_SCOPE, Report.created_at >= today_start - timedelta(days=13)
     ).all()
 
     for r in recent_all:
@@ -102,12 +105,16 @@ def get_dashboard_stats(db: Session = Depends(get_db), officer: OfficerUser = De
     avg_tamper = round(float(avg_tamper_row or 0), 3)
 
     # ── Recent reports ────────────────────────────────────────────────
-    urgent = db.query(Report).filter(Report.status.notin_(FINISHED + ("UNDER_INVESTIGATION",))).order_by(
+    urgent = db.query(Report).filter(IN_SCOPE, Report.status.notin_(FINISHED + ("UNDER_INVESTIGATION",))).order_by(
         Report.is_priority.is_(True).desc(), (Report.risk_level == "HIGH").desc(), Report.created_at.desc()).limit(10).all()
     recent_reports = [list_item(r) for r in urgent]
 
     return DashboardStats(
         total_reports=total,
+        awaiting_identity=db.query(func.count(Report.id)).filter(Report.registered_at.is_(None), Report.status.notin_(FINISHED)).scalar() or 0,
+        identity_checks=db.query(func.count(Citizen.id)).filter(Citizen.identity_status == "PENDING").scalar() or 0,
+        overdue=_count(db).filter(overdue_condition()).scalar() or 0,
+        unread_messages=db.query(func.count(CaseMessage.id)).filter(CaseMessage.from_citizen.is_(True), CaseMessage.read_at.is_(None)).scalar() or 0,
         pending_triage=pending + processing,
         firs_generated=firs_gen,
         fake_flagged=fake_flagged,
@@ -188,7 +195,8 @@ def system_health(db: Session = Depends(get_db), officer: OfficerUser = Depends(
         "assistant_enabled": bool(settings.gemini_enabled and settings.gemini_api_key),
         "text_recognition": OCRService.available(),
         "email_enabled": settings.mail_enabled, "email_advice": mailer.advice(mailer.last_attempt["reason"]), "email_owner_only": mailer.owner_only(), "email_ok": mailer.last_attempt["ok"], "email_reason": mailer.last_attempt["reason"],
-        "storage_temporary": bool(os.environ.get("SPACE_ID")) and not str(UPLOAD_PATH).startswith("/data") or str(UPLOAD_PATH).startswith("/tmp"),
+        "storage_temporary": not storage.is_permanent(), "files_encrypted": bool(settings.data_key),
+        "sms_enabled": settings.sms_enabled, "secret_key_temporary": SECRET_KEY_IS_TEMPORARY,
         "submissions_last_hour": recent_submissions,
         "high_risk_last_24h": recent_high_risk,
         "pending_fir_generation": pending_firs,
@@ -254,10 +262,10 @@ def explain_assessment(report_id: str, db: Session = Depends(get_db), officer: O
 
 @router.get("/live-stats")
 def live_stats(db: Session = Depends(get_db)):
-    """Public totals for the citizen page."""
+    """Public totals. Only registered complaints count."""
     return {
-        "total_reports": db.query(func.count(Report.id)).scalar() or 0,
-        "reports_today": db.query(func.count(Report.id)).filter(Report.created_at >= _today_start_utc()).scalar() or 0,
+        "total_reports": db.query(func.count(Report.id)).filter(Report.registered_at.isnot(None)).scalar() or 0,
+        "reports_today": db.query(func.count(Report.id)).filter(Report.registered_at >= _today_start_utc()).scalar() or 0,
     }
 
 

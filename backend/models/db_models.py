@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime
 from sqlalchemy import (
     Column, String, Text, Float, Boolean, DateTime,
-    ForeignKey, Integer, JSON, Index
+    ForeignKey, Integer, JSON, Index, LargeBinary
 )
 from sqlalchemy.orm import relationship
 from database import Base
@@ -82,6 +82,10 @@ class Report(Base):
     # ─── FIR Status ───────────────────────────────────────────────────
     status = Column(String(30), default="PENDING", index=True)
     is_priority = Column(Boolean, default=False, nullable=True)
+    citizen_id = Column(String(36), ForeignKey("citizens.id"), nullable=True, index=True)
+    registered_at = Column(DateTime, nullable=True, index=True)   # set once the complainant's identity is confirmed
+    due_at = Column(DateTime, nullable=True, index=True)          # when an officer should have responded
+    responded_at = Column(DateTime, nullable=True)                # first action by an officer
     officer_finding = Column(String(10), nullable=True)       # GENUINE | FALSE, set only by an officer
     fir_path = Column(String(500), nullable=True)
     fir_generated_at = Column(DateTime, nullable=True)
@@ -115,6 +119,9 @@ class Report(Base):
     audit_logs = relationship("AuditLog", back_populates="report", cascade="all, delete-orphan")
     case_notes = relationship("CaseNote", back_populates="report", cascade="all, delete-orphan")
     reporter_profile = relationship("ReporterProfile", back_populates="reports")
+    citizen = relationship("Citizen", back_populates="reports")
+    leads = relationship("CaseLead", cascade="all, delete-orphan")
+    messages = relationship("CaseMessage", cascade="all, delete-orphan", order_by="CaseMessage.created_at")
     assigned_officer_user = relationship("OfficerUser", back_populates="assigned_reports")
     citizen_verification  = relationship("CitizenVerification", back_populates="reports", foreign_keys=[citizen_verification_id])
 
@@ -173,6 +180,11 @@ class AuditLog(Base):
     details = Column(JSON, nullable=True)
     ip_address = Column(String(45), nullable=True)
 
+    # Seal: see services/audit.py
+    seq = Column(Integer, nullable=True, index=True)
+    entry_hash = Column(String(64), nullable=True)
+    seal_key = Column(String(12), nullable=True)
+
     report = relationship("Report", back_populates="audit_logs")
 
 
@@ -215,6 +227,15 @@ class OfficerUser(Base):
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     last_login = Column(DateTime, nullable=True)
+
+    failed_logins = Column(Integer, default=0, nullable=True)
+    locked_until = Column(DateTime, nullable=True)
+    token_version = Column(Integer, default=0, nullable=True)     # raising it ends every session
+    must_change_password = Column(Boolean, default=False, nullable=True)
+    totp_secret = Column(String(64), nullable=True)
+    totp_enabled = Column(Boolean, default=False, nullable=True)
+    totp_last_step = Column(Integer, nullable=True)
+    recovery_codes = Column(JSON, nullable=True)                  # hashes of unused codes
 
     assigned_reports = relationship("Report", back_populates="assigned_officer_user")
     case_notes = relationship("CaseNote", back_populates="officer")
@@ -292,3 +313,81 @@ class CitizenVerification(Base):
     # ─── Relationships ────────────────────────────────────────────────
     reporter_profile = relationship("ReporterProfile", back_populates="verifications")
     reports = relationship("Report", back_populates="citizen_verification")
+
+
+# ─── Citizens ─────────────────────────────────────────────────────────────────
+
+class Citizen(Base):
+    """A person who files complaints. Signs in with a code sent to their email."""
+    __tablename__ = "citizens"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    email = Column(String(255), unique=True, nullable=False, index=True)
+    phone = Column(String(20), nullable=True, index=True)
+    full_name = Column(String(255), nullable=True)
+    address = Column(Text, nullable=True)
+    email_verified_at = Column(DateTime, nullable=True)
+    phone_verified_at = Column(DateTime, nullable=True)
+    consent_version = Column(String(20), nullable=True)
+    consent_at = Column(DateTime, nullable=True)
+    token_version = Column(Integer, default=0, nullable=False)
+
+    # NONE | PENDING | VERIFIED | REJECTED
+    identity_status = Column(String(10), default="NONE", nullable=False, index=True)
+    identity_type = Column(String(20), nullable=True)
+    identity_last4 = Column(String(4), nullable=True)
+    identity_name = Column(String(255), nullable=True)
+    identity_fingerprint = Column(String(64), nullable=True, index=True)
+    identity_file = Column(String(100), nullable=True)            # removed once decided
+    identity_checks = Column(JSON, nullable=True)
+    identity_submitted_at = Column(DateTime, nullable=True)
+    identity_decided_at = Column(DateTime, nullable=True)
+    identity_decided_by = Column(String(255), nullable=True)
+    identity_note = Column(Text, nullable=True)
+
+    reports = relationship("Report", back_populates="citizen")
+
+
+class CaseMessage(Base):
+    """Correspondence between the complainant and the officers on a case."""
+    __tablename__ = "case_messages"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    report_id = Column(String(36), ForeignKey("reports.id"), nullable=False, index=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    from_citizen = Column(Boolean, nullable=False)
+    officer_id = Column(String(36), ForeignKey("officer_users.id"), nullable=True)
+    body = Column(Text, nullable=False)
+    read_at = Column(DateTime, nullable=True)
+
+    officer = relationship("OfficerUser")
+
+
+class CaseLead(Base):
+    """One suspect detail named in a case, for finding other cases that share it."""
+    __tablename__ = "case_leads"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    report_id = Column(String(36), ForeignKey("reports.id"), nullable=False, index=True)
+    kind = Column(String(12), nullable=False)
+    value = Column(String(255), nullable=False, index=True)
+
+
+class StoredFile(Base):
+    """File contents, on hosts without a permanent disk."""
+    __tablename__ = "stored_files"
+
+    name = Column(String(100), primary_key=True)
+    data = Column(LargeBinary, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class SiteSetting(Base):
+    """A setting changed by an administrator. See services/site.py."""
+    __tablename__ = "site_settings"
+
+    key = Column(String(50), primary_key=True)
+    value = Column(JSON, nullable=False)
+    updated_by = Column(String(255), nullable=True)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

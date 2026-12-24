@@ -6,9 +6,10 @@ const MAX_MB = Number(document.body.dataset.maxMb);
 const MAX_FILES = Number(document.body.dataset.maxFiles);
 const DRAFT_KEY = 'complaint_draft';
 const STEPS = 5;
+const ACCOUNT_KEY = 'aj_citizen';
 const DRAFT_FIELDS = ['name', 'contactPhone', 'address', 'date', 'location', 'description'];
 
-const state = { step: 1, type: '', emailToken: null, email: '', phoneToken: null, phone: '', digilockerToken: null, files: [], receipt: null };
+const state = { step: 1, account: null, type: '', emailToken: null, email: '', phoneToken: null, phone: '', digilockerToken: null, files: [], receipt: null };
 
 async function request(url, options = {}) {
   let response;
@@ -150,7 +151,7 @@ const validators = {
   4: () => {
     const phone = mobile($('contactPhone').value);
     if (!fieldError($('name'), $('name').value.trim().length < 2 ? t('err_name_required') : '')) return false;
-    if (!state.emailToken) {
+    if (!state.emailToken && !state.account) {
       if ($('emailCodeField').hidden) fieldError($('email'), t('err_verify_email')); else fieldError($('emailCode'), t('err_otp_required'));
       return false;
     }
@@ -219,8 +220,31 @@ function setupVerification(kind, field) {
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !send.disabled) { e.preventDefault(); send.click(); } });
 }
 
+/** Someone already signed in does not verify the same address again. */
+async function useAccount() {
+  const token = sessionStorage.getItem(ACCOUNT_KEY);
+  if (!token) return;
+  try {
+    const me = await request('/api/citizen/me', { headers: { Authorization: `Bearer ${token}` } });
+    state.account = token;
+    state.email = me.email;
+    $('emailField').hidden = true;
+    $('emailDone').textContent = `${t('signed_in_as')} ${me.email}`;
+    $('emailDone').hidden = false;
+    $('useOther').hidden = false;
+    if (me.full_name) $('name').value = me.full_name;
+    if (['PENDING', 'VERIFIED'].includes(me.identity.status)) $('name').readOnly = true;
+    if (me.phone && !$('contactPhone').value) $('contactPhone').value = me.phone;
+    if (me.address && !$('address').value) $('address').value = me.address;
+    updateSheet();
+  } catch { sessionStorage.removeItem(ACCOUNT_KEY); }
+}
+
 function resetEmail() {
   state.emailToken = null;
+  state.account = null;
+  $('useOther').hidden = true;
+  $('name').readOnly = false;
   $('email').readOnly = false;
   $('emailField').hidden = false;
   $('emailCodeField').hidden = true;
@@ -320,7 +344,8 @@ async function submit(event) {
   if (state.step !== STEPS) return;
   if (!$('declare').checked) { showMessage(t('err_declare')); return; }
   const form = new FormData();
-  form.append('otp_session_token', state.emailToken);
+  if (state.emailToken) form.append('otp_session_token', state.emailToken);
+  form.append('consent', 'true');
   if (state.phoneToken) form.append('phone_otp_token', state.phoneToken);
   if (state.digilockerToken) form.append('digilocker_session_token', state.digilockerToken);
   form.append('incident_type', state.type);
@@ -337,8 +362,9 @@ async function submit(event) {
   button.textContent = t('submitting');
   showMessage('');
   try {
-    state.receipt = await request('/api/reports/submit', { method: 'POST', body: form });
+    state.receipt = await request('/api/reports/submit', { method: 'POST', body: form, headers: state.account ? { Authorization: `Bearer ${state.account}` } : {} });
     sessionStorage.removeItem(DRAFT_KEY);
+    sessionStorage.setItem(ACCOUNT_KEY, state.receipt.citizen_token);
     showReceipt();
   } catch (error) {
     button.disabled = false;
@@ -353,7 +379,8 @@ function showReceipt() {
   $('wizard').hidden = true;
   $('caseNumber').textContent = r.case_number;
   $('hash').textContent = r.content_hash;
-  $('trackLink').href = `/track/${encodeURIComponent(r.case_number)}`;
+  $('nextStep').hidden = !r.outstanding.length;
+  $('nextDone').hidden = Boolean(r.outstanding.length);
   if (r.files_rejected.length) {
     $('rejected').textContent = `${t('files_not_accepted')} ${r.files_rejected.join('; ')}`;
     $('rejected').hidden = false;
@@ -406,6 +433,8 @@ setupDigilocker();
 
 document.querySelectorAll('[name="incident_type"]').forEach((input) => input.addEventListener('change', () => { chooseType(input.value); saveDraft(); }));
 $('emailChange').addEventListener('click', resetEmail);
+$('useOther').addEventListener('click', resetEmail);
+useAccount();
 $('form').addEventListener('input', () => { updateCounter(); updateSheet(); showPrompts(); saveDraft(); });
 $('form').addEventListener('submit', submit);
 $('form').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.preventDefault(); });

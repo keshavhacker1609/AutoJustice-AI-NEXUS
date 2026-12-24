@@ -20,6 +20,9 @@ RULES = [
     ("POST", "/api/auth/change-password", "login", 10, 900),
     ("POST", "/api/auth/send-otp", "send_otp", 6, 900),
     ("POST", "/api/auth/verify-otp", "verify_otp", 15, 900),
+    ("POST", "/api/auth/two-step", "two_step", 10, 900),
+    ("POST", "/api/citizen/identity", "identity", 6, 3600),
+    ("POST", "/api/citizen/complaints", "correspond", 30, 900),
     ("POST", "/api/reports/validate-evidence", "validate", 60, 900),
     ("GET", "/api/reports/track/", "track", 40, 300),       # case numbers must not be enumerable
 ]

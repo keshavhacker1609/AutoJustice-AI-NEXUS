@@ -17,6 +17,7 @@
   <form id="form">
     <div class="field"><label for="username">Username</label><input id="username" autocomplete="username" autocapitalize="none" required autofocus></div>
     <div class="field"><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required></div>
+    <div class="field" id="codeField" hidden><label for="code">Two-step code</label><p class="hint">From your authenticator app, or one of your recovery codes</p><input id="code" autocomplete="one-time-code" maxlength="20" autocapitalize="none"></div>
     <button class="btn primary" id="submit">Sign in</button>
   </form>
   <p class="small muted" style="margin:20px 0 0">Sign-ins are recorded. <a href="/">Public site</a></p>
@@ -30,10 +31,11 @@
     try {
       const response = await fetch('/api/auth/login', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: $('username').value.trim(), password: $('password').value }),
+        body: JSON.stringify({ username: $('username').value.trim(), password: $('password').value, code: $('codeField').hidden ? null : $('code').value.trim() }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Sign in failed.');
+      if (data.code_required) { $('codeField').hidden = false; $('submit').disabled = false; $('code').required = true; $('code').focus(); return; }
       sessionStorage.setItem('aj_token', data.access_token);
       sessionStorage.setItem('aj_officer', JSON.stringify({ id: data.officer_id, name: data.full_name, role: data.role }));
       location.href = '/dashboard';
@@ -41,7 +43,7 @@
       $('error').textContent = error instanceof TypeError ? 'Cannot reach the server. Please try again.' : error.message;
       $('error').hidden = false;
       $('submit').disabled = false;
-      $('password').select();
+      ($('codeField').hidden ? $('password') : $('code')).select();
     }
   });
 </script>

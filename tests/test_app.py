@@ -15,7 +15,7 @@ def case(client, admin, receipt):
 
 def test_genuine_complaint_end_to_end(client, admin, file_complaint):
     receipt = file_complaint(FRAUD, complainant_phone="9812345678", incident_location="Pune")
-    assert set(receipt) == {"id", "case_number", "created_at", "status", "content_hash", "files_accepted", "files_rejected", "access_token"}
+    assert set(receipt) == {"id", "case_number", "created_at", "status", "content_hash", "files_accepted", "files_rejected", "access_token", "citizen_token", "outstanding"}
     c = case(client, admin, receipt)
     assert (c["crime_category"], c["risk_level"], c["fake_recommendation"]) == ("Financial Crime", "MEDIUM", "GENUINE")
     assert not c["is_flagged_fake"] and not any("Identical" in f for f in c["fake_flags"])       # not a duplicate of itself
@@ -60,7 +60,8 @@ def test_verified_email_is_the_one_stored(client, admin, file_complaint):
 
 
 def test_submission_needs_verification(client, verified):
-    data = {"complainant_name": "Ravi", "incident_description": FRAUD}
+    data = {"complainant_name": "Ravi", "incident_description": FRAUD, "consent": "true"}
+    assert client.post("/api/reports/submit", data={**data, "consent": "false", "otp_session_token": verified("c@example.com")}).status_code == 400
     assert client.post("/api/reports/submit", data={**data, "otp_session_token": "wrong"}).status_code == 401
     assert client.post("/api/reports/submit", data={**data, "otp_session_token": verified("9812345678", "sms")}).status_code == 401
 
@@ -160,21 +161,22 @@ def test_read_only_officer(client, admin, file_complaint):
     assert client.post("/api/auth/officers", headers=admin, json=body).status_code == 200
     assert client.post("/api/auth/officers", headers=admin, json={**body, "username": "x1y", "role": "superuser"}).status_code == 422
     token = client.post("/api/auth/login", json={"username": "viewer", "password": "viewer-password"}).json()["access_token"]
+    first = {"Authorization": f"Bearer {token}"}
+    assert client.post("/api/auth/change-password", headers=first, json={"current_password": "wrong", "new_password": "another-password"}).status_code == 400
+    token = client.post("/api/auth/change-password", headers=first, json={"current_password": "viewer-password", "new_password": "another-password"}).json()["access_token"]
     viewer = {"Authorization": f"Bearer {token}"}
     cid = file_complaint(FRAUD + " Nine.", email="ro@example.com")["id"]
     assert client.get(f"/api/reports/{cid}", headers=viewer).status_code == 200
     assert client.patch(f"/api/cases/{cid}/status", headers=viewer, json={"status": "UNDER_INVESTIGATION"}).status_code == 403
     assert client.post(f"/api/reports/{cid}/generate-fir", headers=viewer).status_code == 403
     assert client.post("/api/auth/officers", headers=viewer, json=body).status_code == 403
-    assert client.post("/api/auth/change-password", headers=viewer, json={"current_password": "wrong", "new_password": "another-password"}).status_code == 400
-    assert client.post("/api/auth/change-password", headers=viewer, json={"current_password": "viewer-password", "new_password": "another-password"}).status_code == 200
     assert client.post("/api/auth/login", json={"username": "viewer", "password": "viewer-password"}).status_code == 401
 
 
 def test_every_officer_endpoint_needs_sign_in(client):
     import main
     public = {"/api/health", "/api/auth/login", "/api/auth/send-otp", "/api/auth/verify-otp", "/api/reports/submit", "/api/reports/validate-evidence",
-              "/api/reports/track/{case_number}", "/api/reports/track/{case_number}/acknowledgement", "/api/dashboard/live-stats"}
+              "/api/citizen/session", "/api/reports/track/{case_number}", "/api/reports/track/{case_number}/acknowledgement", "/api/dashboard/live-stats"}
     checked = 0
     for route in main.app.routes:
         path = getattr(route, "path", "")
@@ -292,7 +294,7 @@ def test_digilocker_simulation_is_off_in_production(client):
 
 
 def test_csv_export_neutralises_formulas(client, admin, verified):
-    client.post("/api/reports/submit", data={"complainant_name": "=HYPERLINK(1)", "incident_description": FRAUD + " Ten.", "otp_session_token": verified("csv@example.com")})
+    client.post("/api/reports/submit", data={"complainant_name": "=HYPERLINK(1)", "incident_description": FRAUD.replace("Rs 45,000", "Rs 3,45,000"), "consent": "true", "otp_session_token": verified("csv@example.com")})
     assert "'=HYPERLINK(1)" in client.get("/api/cases/export/csv", headers=admin).content.decode("utf-8-sig")
 
 
@@ -331,7 +333,7 @@ def test_assistant_can_raise_but_not_lower_priority(monkeypatch):
     assert AITriageService().analyze(vague).risk_level == "MEDIUM"
 
 
-@pytest.mark.parametrize("path", ["/", "/file", "/track", "/login", "/dashboard", "/offline.html", "/sw.js", "/static/manifest.json"])
+@pytest.mark.parametrize("path", ["/", "/file", "/account", "/privacy", "/terms", "/accessibility", "/track", "/login", "/dashboard", "/offline.html", "/sw.js", "/static/manifest.json"])
 def test_pages(client, path):
     r = client.get(path)
     assert r.status_code == 200

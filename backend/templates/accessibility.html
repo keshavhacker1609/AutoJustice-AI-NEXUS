@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+{% set title = "Accessibility" %}{% include "_head.html" %}
+</head>
+<body>
+{% include "_header.html" %}
+<main class="page prose">
+  <h1>Accessibility</h1>
+  <p class="lead">Everyone should be able to report a crime. This is what works today and what does not yet.</p>
+  <h2>What works</h2>
+  <ul>
+    <li>Every page can be used with a keyboard alone</li>
+    <li>Fields, errors and progress are labelled for screen readers</li>
+    <li>Text can be enlarged in the browser without losing content</li>
+    <li>The complaint form is in English and Hindi, and partly in Tamil, Telugu, Bengali and Kannada. You can write your statement in any language.</li>
+  </ul>
+  <h2>Known gaps</h2>
+  <ul>
+    <li>The policy pages and case tracking are in English only</li>
+    <li>There is no sign language or audio version</li>
+  </ul>
+  <h2>If something stops you</h2>
+  <p>Contact {{ station_name }}{% if station_phone %} on <a href="tel:{{ station_phone | replace(' ', '') }}">{{ station_phone }}</a>{% endif %}{% if station_address %}, {{ station_address }}{% endif %}. An officer can take your complaint in person.</p>
+</main>
+{% include "_footer.html" %}
+<script type="module">import { initI18n } from '/static/js/i18n.js'; initI18n();</script>
+</body>
+</html>

@@ -121,6 +121,21 @@ Resend also works, but only after you verify a domain you own; its shared `onboa
 
 ---
 
+## First day: securing and setting up the station
+
+1. Set `SECRET_KEY` and `DATA_KEY` to two different random values (`python -c "import secrets; print(secrets.token_hex(32))"`). Keep `DATA_KEY` somewhere safe outside the server.
+2. Sign in as the administrator and choose a new password when asked.
+3. Open **My account** and turn on two-step sign-in. Print the recovery codes.
+4. Open **Settings** and enter the station's address, state, public phone and grievance officer. Check the helpline numbers, deadlines, loss thresholds and legal provisions.
+5. Create one account per officer. Then turn on **Require two-step sign-in** in Settings.
+6. Have the privacy notice and terms reviewed by whoever is legally responsible for the service.
+
+### Checking identities
+
+**Identity checks** lists the documents waiting. Open the document, compare the photo, name and number, then confirm or refuse with a reason. Confirming registers the person's complaints and deletes the image. When someone comes to the station, use **Confirm identity in person** on the case.
+
+---
+
 ## PART 2 — Push to GitHub
 
 ### Step 1: Initialize Git Repository
@@ -218,15 +233,13 @@ Your live URL will be: `https://autojustice-ai-nexus.onrender.com`
 Tesseract is installed via the `Dockerfile` (`apt-get install tesseract-ocr`). This is why we use Docker runtime on Render — Python-only runtime does not support system packages.
 
 ### File Storage on Render
-Render's filesystem is **ephemeral** — uploaded files and generated FIRs are stored in `/tmp` and will be wiped on each deploy. For production:
-- Use **Render Disks** (persistent storage) — add to `render.yaml`
-- OR integrate **AWS S3 / Cloudflare R2** for file storage
+Render's disk is wiped on each deploy, so evidence is encrypted and kept in PostgreSQL (`EVIDENCE_STORE=auto`). Watch the size of the database; for large volumes use a permanent disk with `EVIDENCE_STORE=disk`.
 
 ### Optional external analysis
 Gemini is optional and off by default. All analysis works without it.
 
 ### Database Migration (SQLite → PostgreSQL)
-When `DATABASE_URL` points to PostgreSQL, the app automatically creates tables on first start (via `Base.metadata.create_all`). No migration tool needed for initial setup.
+When `DATABASE_URL` points to PostgreSQL, the app automatically creates tables on first start (via `Base.metadata.create_all`). New columns are added at startup, so upgrades need no migration tool either.
 
 ---
 

@@ -11,14 +11,15 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from database import get_db
-from models.db_models import Report, OfficerUser, AuditLog, CaseNote
+from models.db_models import Report, OfficerUser, AuditLog, CaseMessage, CaseNote
 from models.schemas import (
     CaseAssignRequest, CaseStatusUpdateRequest, CaseNoteCreate,
-    CaseNoteResponse,
+    CaseNoteResponse, MessageCreate, _utc_iso,
 )
 from config import settings
 from routers.auth import require_editor, require_officer
 from routers.reports import get_report_or_404 as _get_report_or_404
+from services import leads
 from services.reporter_trust_service import ReporterTrustService
 from services.followup_email_service import followup_service
 
@@ -31,6 +32,11 @@ def _csv_safe(value) -> str:
     """Stop spreadsheet programs treating complainant text as a formula."""
     text = "" if value is None else str(value)
     return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+
+
+def _responded(report: Report) -> None:
+    """The first thing an officer does on a case ends the response deadline."""
+    report.responded_at = report.responded_at or datetime.utcnow()
 
 
 # ─── Case Assignment ──────────────────────────────────────────────────────────
@@ -55,6 +61,7 @@ def assign_case(
     prev_officer = report.assigned_officer
     report.assigned_officer = target_officer.full_name
     report.assigned_officer_id = target_officer.id
+    _responded(report)
 
     if payload.notes:
         note = CaseNote(
@@ -104,7 +111,15 @@ def update_status(
     if payload.status == report.status:
         return {"success": True, "status": report.status}
 
+    if report.registered_at is None:
+        if payload.status == "COMPLAINT_REGISTERED":
+            raise HTTPException(409, "Confirm the complainant's identity first. The complaint is then registered automatically.")
+        if payload.status == "UNDER_INVESTIGATION" and report.risk_level != "HIGH":
+            raise HTTPException(409, "Only high priority cases can be investigated before the complainant's identity is confirmed.")
+
     previous, report.status = report.status, payload.status
+    if payload.status in ("UNDER_INVESTIGATION", "CLOSED"):
+        _responded(report)
     if payload.status == "CLOSED":
         report.closed_at, report.closure_reason = datetime.utcnow(), reason
     else:
@@ -211,6 +226,42 @@ def get_notes(
     return result
 
 
+# ─── Messages with the complainant ───────────────────────────────────────────
+
+@router.get("/{report_id}/messages")
+def get_messages(report_id: str, db: Session = Depends(get_db), officer: OfficerUser = Depends(require_officer)):
+    report = _get_report_or_404(report_id, db)
+    result = [{"from_citizen": m.from_citizen, "officer": m.officer.full_name if m.officer else None, "body": m.body,
+               "created_at": _utc_iso(m.created_at), "read_at": _utc_iso(m.read_at) if m.read_at else None} for m in report.messages]
+    if officer.role != "read_only":
+        for message in report.messages:
+            if message.from_citizen and message.read_at is None:
+                message.read_at = datetime.utcnow()
+        db.commit()
+    return {"messages": result, "can_send": bool(report.citizen_id)}
+
+
+@router.post("/{report_id}/messages")
+def send_message(report_id: str, body: MessageCreate, background_tasks: BackgroundTasks, db: Session = Depends(get_db),
+                 officer: OfficerUser = Depends(require_editor)):
+    """Write to the complainant. They are told by email that a message is waiting, without its contents."""
+    report = _get_report_or_404(report_id, db)
+    if not report.citizen_id:
+        raise HTTPException(409, "This person has no account yet. Use their phone number or email.")
+    db.add(CaseMessage(id=str(uuid.uuid4()), report_id=report.id, from_citizen=False, officer_id=officer.id, body=body.body.strip()))
+    _responded(report)
+    db.add(AuditLog(id=str(uuid.uuid4()), report_id=report.id, action="MESSAGE_SENT", actor=officer.username, actor_id=officer.id, details={"length": len(body.body)}))
+    db.commit()
+    background_tasks.add_task(followup_service.send_message_notice, report.citizen.email, report.complainant_name, report.case_number)
+    return {"success": True}
+
+
+@router.get("/{report_id}/linked")
+def get_linked_cases(report_id: str, db: Session = Depends(get_db), officer: OfficerUser = Depends(require_officer)):
+    """Other cases that name the same phone number, UPI ID, link or account."""
+    return leads.linked_cases(db, _get_report_or_404(report_id, db))
+
+
 # ─── CSV Export ───────────────────────────────────────────────────────────────
 
 @router.get("/export/csv")
@@ -250,7 +301,7 @@ def export_cases_csv(
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow([
-        "Case Number", "Date", "Status", "Risk Level", "Risk Score",
+        "Case Number", "Date", "Registered", "Status", "Risk Level", "Risk Score",
         "Category", "Type", "Detail Score",
         "Detail Assessment", "Evidence Editing Score", "Officer Finding",
         "Assigned Officer", "Report Prepared", "Evidence Files",
@@ -261,6 +312,7 @@ def export_cases_csv(
         writer.writerow([_csv_safe(v) for v in (
             r.case_number,
             r.created_at.strftime("%Y-%m-%d %H:%M UTC"),
+            r.registered_at.strftime("%Y-%m-%d %H:%M UTC") if r.registered_at else "No",
             r.status,
             r.risk_level or "",
             f"{r.risk_score:.2f}" if r.risk_score else "",
@@ -317,6 +369,7 @@ def flag_as_fake(report_id: str, reason: str = Query(..., min_length=5, max_leng
     report = _get_report_or_404(report_id, db)
     _set_finding(report, False, reason, officer, db)
     report.status, report.closed_at, report.closure_reason = "CLOSED", datetime.utcnow(), reason
+    _responded(report)
     db.commit()
     return {"success": True}
 
@@ -403,8 +456,8 @@ def forward_case(
         if not jur.requires_forwarding:
             raise HTTPException(
                 400,
-                f"Auto-detection found no jurisdiction outside {settings.station_state}. "
-                "Specify target_state explicitly to override."
+                f"No place outside {settings.station_state or 'this station'} was found in the complaint. "
+                "Choose the state to transfer it to."
             )
         target_state = jur.detected_state
         target_station = target_station or jur.jurisdiction_name
@@ -415,6 +468,7 @@ def forward_case(
 
     # Update report
     report.is_forwarded = True
+    _responded(report)
     report.forwarded_to_station = target_station
     report.forwarded_to_state = target_state
     report.forwarded_at = datetime.utcnow()

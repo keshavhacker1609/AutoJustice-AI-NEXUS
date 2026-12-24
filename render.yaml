@@ -22,6 +22,9 @@ services:
       - key: SECRET_KEY
         generateValue: true          # Render auto-generates a secure random secret
 
+      - key: DATA_KEY
+        generateValue: true          # Encrypts evidence. Save a copy: files cannot be opened without it
+
       # ── JWT ───────────────────────────────────────────────────────────────────
       - key: JWT_ALGORITHM
         value: HS256
@@ -50,7 +53,7 @@ services:
 
       # ── File Storage ──────────────────────────────────────────────────────────
       - key: UPLOAD_DIR
-        value: /tmp/uploads          # Ephemeral on Render free tier
+        value: /tmp/uploads          # Working copies; evidence itself is kept in PostgreSQL
       - key: FIR_OUTPUT_DIR
         value: /tmp/firs             # Ephemeral on Render free tier
       - key: MAX_UPLOAD_SIZE_MB
@@ -107,13 +110,13 @@ services:
       - key: STATION_NAME
         value: Cyber Crime Police Station
       - key: STATION_ADDRESS
-        value: Commissioner Office, Cyber Cell, Mumbai - 400001
+        value: ""                    # Set under Settings after signing in
       - key: STATION_CODE
-        value: MH-CC-001
+        value: CC-001
       - key: STATION_STATE
-        value: Maharashtra
+        value: ""
       - key: STATION_DISTRICT
-        value: Mumbai City
+        value: ""
 
 databases:
   - name: autojustice-db

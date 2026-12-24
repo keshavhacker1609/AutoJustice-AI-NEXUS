@@ -64,7 +64,8 @@ SIGNAL_SECTIONS = {
 
 def sections_for(category: str, signals: Iterable[str] = ()) -> List[str]:
     """Return de-duplicated provisions for a category and its detected signals."""
-    sections = list(BASE_SECTIONS.get(category, []))
+    from services import site
+    sections = list(site.get("provisions").get(category, []))
     for signal in signals:
         sections.extend(SIGNAL_SECTIONS.get(signal, []))
     return list(dict.fromkeys(sections))

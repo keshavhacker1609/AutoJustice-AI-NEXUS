@@ -23,14 +23,17 @@ STATUSES = ("PENDING", "PROCESSING", "TRIAGED", "COMPLAINT_REGISTERED", "UNDER_I
 class OfficerLoginRequest(BaseModel):
     username: str
     password: str
+    code: Optional[str] = Field(None, max_length=20)      # from the authenticator app, or a recovery code
 
 
 class Token(BaseModel):
-    access_token: str
+    """With code_required set, the password was right and a two-step code is still needed."""
+    code_required: bool = False
+    access_token: Optional[str] = None
     token_type: str = "bearer"
-    officer_id: str
-    full_name: str
-    role: str
+    officer_id: Optional[str] = None
+    full_name: Optional[str] = None
+    role: Optional[str] = None
     badge_number: Optional[str] = None
 
 
@@ -63,6 +66,9 @@ class OfficerResponse(BaseModel):
     is_active: bool
     last_login: Optional[UtcDatetime]
     created_at: UtcDatetime
+    totp_enabled: Optional[bool] = False
+    must_change_password: Optional[bool] = False
+    two_step_required: bool = False
 
     model_config = {"from_attributes": True}
 
@@ -145,6 +151,10 @@ class ReportResponse(BaseModel):
     is_forwarded: Optional[bool] = False
     forwarded_to_station: Optional[str] = None
     updated_at: Optional[UtcDatetime] = None
+    registered_at: Optional[UtcDatetime] = None
+    due_at: Optional[UtcDatetime] = None
+    responded_at: Optional[UtcDatetime] = None
+    complainant: Optional[Dict[str, Any]] = None
 
     evidence_files: List[EvidenceFileResponse] = []
 
@@ -161,6 +171,8 @@ class SubmissionReceipt(BaseModel):
     files_accepted: List[str]
     files_rejected: List[str]
     access_token: str
+    citizen_token: str
+    outstanding: List[str]
 
 
 class PublicCaseStatus(BaseModel):
@@ -169,6 +181,7 @@ class PublicCaseStatus(BaseModel):
     created_at: UtcDatetime
     updated_at: Optional[UtcDatetime] = None
     status: str
+    registered: bool
     station: str
     officer_assigned: bool
     evidence_count: int
@@ -198,6 +211,10 @@ class ReportListItem(BaseModel):
     is_priority: Optional[bool] = False
     has_report: bool = False
     digilocker_verified: bool = False
+    registered: bool = False
+    due_at: Optional[UtcDatetime] = None
+    responded: bool = False
+    unread_messages: int = 0
 
     model_config = {"from_attributes": True}
 
@@ -217,6 +234,10 @@ class CaseStatusUpdateRequest(BaseModel):
 class CaseNoteCreate(BaseModel):
     note_text: str = Field(..., min_length=2, max_length=5000)
     is_internal: bool = True
+
+
+class MessageCreate(BaseModel):
+    body: str = Field(..., min_length=2, max_length=3000)
 
 
 class CaseNoteResponse(BaseModel):
@@ -255,6 +276,10 @@ class RiskDistribution(BaseModel):
 
 class DashboardStats(BaseModel):
     total_reports: int
+    awaiting_identity: int = 0
+    identity_checks: int = 0
+    overdue: int = 0
+    unread_messages: int = 0
     pending_triage: int
     firs_generated: int
     fake_flagged: int

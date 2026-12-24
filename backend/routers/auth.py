@@ -14,7 +14,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from database import get_db
@@ -22,7 +22,7 @@ from models.db_models import OfficerUser, AuditLog
 from models.schemas import OfficerCreate, OfficerLoginRequest, OfficerResponse, PasswordChange, Token
 from config import settings
 from middleware.rate_limiter import client_ip
-from services import mailer
+from services import mailer, site, totp
 from services.followup_email_service import layout
 
 logger = logging.getLogger(__name__)
@@ -117,19 +117,30 @@ def get_current_officer(
         OfficerUser.id == officer_id,
         OfficerUser.is_active == True,
     ).first()
+    if officer and payload.get("v", 0) != (officer.token_version or 0):
+        return None        # signed out everywhere, or the password changed
     return officer
 
 
-def require_officer(
+def signed_in_officer(
     officer: Optional[OfficerUser] = Depends(get_current_officer),
 ) -> OfficerUser:
-    """Strict auth dependency — raises 401 if no valid token."""
+    """A signed-in officer who may still have to finish securing the account. For account pages only."""
     if not officer:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authentication required. Please log in.",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    return officer
+
+
+def require_officer(officer: OfficerUser = Depends(signed_in_officer)) -> OfficerUser:
+    """For everything that touches cases: the account must be secured first."""
+    if officer.must_change_password:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Choose your own password before continuing.")
+    if site.get("two_step_required") and not officer.totp_enabled:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Turn on two-step sign-in before continuing.")
     return officer
 
 
@@ -178,7 +189,8 @@ def ensure_default_admin(db: Session) -> None:
         password = secrets.token_urlsafe(12)
     db.add(OfficerUser(
         id=str(uuid.uuid4()), username=settings.default_admin_username, full_name="System Administrator",
-        hashed_password=_hash_password(password), role="admin", department=settings.station_name, is_active=True))
+        hashed_password=_hash_password(password), role="admin", department=settings.station_name, is_active=True,
+        must_change_password=True))
     db.commit()
     if generated:
         logger.warning("Created administrator '%s' with password: %s  (shown once; change it after signing in)", settings.default_admin_username, password)
@@ -191,67 +203,139 @@ _DUMMY_HASH = _hash_password(secrets.token_hex(8)) if BCRYPT_AVAILABLE else ""
 
 # ─── Endpoints ────────────────────────────────────────────────────────────────
 
+MAX_FAILED = 5
+LOCK_MINUTES = 15
+_REFUSED = f"The username, password or code is not correct. After {MAX_FAILED} failed attempts an account is locked for {LOCK_MINUTES} minutes."
+
+
+def _officer_token(officer: OfficerUser) -> Token:
+    token = _create_access_token({"sub": officer.id, "username": officer.username, "role": officer.role, "v": officer.token_version or 0})
+    return Token(access_token=token, officer_id=officer.id, full_name=officer.full_name, role=officer.role, badge_number=officer.badge_number)
+
+
+def _log(db: Session, action: str, officer: OfficerUser, **details) -> None:
+    db.add(AuditLog(id=str(uuid.uuid4()), action=action, actor=officer.username, actor_id=officer.id, details=details or None))
+
+
+def _check_code(officer: OfficerUser, code: str) -> bool:
+    """An authenticator code, or a recovery code that is then used up."""
+    step = totp.matching_step(officer.totp_secret, code, officer.totp_last_step)
+    if step:
+        officer.totp_last_step = step
+        return True
+    hashed = totp.hash_code(code)
+    if hashed in (officer.recovery_codes or []):
+        officer.recovery_codes = [c for c in officer.recovery_codes if c != hashed]
+        return True
+    return False
+
+
 @router.post("/login", response_model=Token)
 def login(payload: OfficerLoginRequest, request: Request, db: Session = Depends(get_db)):
-    """Officer login — returns a JWT Bearer token."""
-    if not JWT_AVAILABLE or not BCRYPT_AVAILABLE:
-        raise HTTPException(503, "Authentication service unavailable — missing dependencies.")
-
-    officer = db.query(OfficerUser).filter(
-        OfficerUser.username == payload.username.strip(),
-        OfficerUser.is_active == True,
-    ).first()
-
+    """Officer sign-in. Returns a token, or code_required when two-step sign-in is on."""
+    officer = db.query(OfficerUser).filter(OfficerUser.username == payload.username.strip(), OfficerUser.is_active == True).first()
     # Check a password even for unknown users, so timing does not reveal valid usernames.
     valid = _verify_password(payload.password, officer.hashed_password if officer else _DUMMY_HASH)
-    if not officer or not valid:
-        db.add(AuditLog(id=str(uuid.uuid4()), action="LOGIN_FAILED", actor=payload.username[:50], ip_address=client_ip(request)))
+    now = datetime.utcnow()
+    locked = bool(officer and officer.locked_until and officer.locked_until > now)
+    if officer and valid and not locked and officer.totp_enabled:
+        if not (payload.code or "").strip():
+            return Token(code_required=True)
+        valid = _check_code(officer, payload.code)
+
+    if not officer or not valid or locked:
+        reason = "locked" if locked else None
+        if officer and not locked:
+            officer.failed_logins = (officer.failed_logins or 0) + 1
+            if officer.failed_logins >= MAX_FAILED:
+                officer.failed_logins, officer.locked_until, reason = 0, now + timedelta(minutes=LOCK_MINUTES), "now locked"
+        db.add(AuditLog(id=str(uuid.uuid4()), action="LOGIN_FAILED", actor=payload.username[:50], ip_address=client_ip(request),
+                        details={"account": reason} if reason else None))
         db.commit()
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid username or password.",
-        )
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, _REFUSED)
 
-    officer.last_login = datetime.utcnow()
-    db.add(AuditLog(
-        id=str(uuid.uuid4()),
-        action="OFFICER_LOGIN",
-        actor=officer.username,
-        actor_id=officer.id,
-        ip_address=client_ip(request),
-        details={"role": officer.role},
-    ))
+    officer.last_login, officer.failed_logins, officer.locked_until = now, 0, None
+    db.add(AuditLog(id=str(uuid.uuid4()), action="OFFICER_LOGIN", actor=officer.username, actor_id=officer.id, ip_address=client_ip(request),
+                    details={"role": officer.role, "two_step": bool(officer.totp_enabled)}))
     db.commit()
-
-    token = _create_access_token({
-        "sub": officer.id,
-        "username": officer.username,
-        "role": officer.role,
-    })
-
-    return Token(
-        access_token=token,
-        token_type="bearer",
-        officer_id=officer.id,
-        full_name=officer.full_name,
-        role=officer.role,
-        badge_number=officer.badge_number,
-    )
+    return _officer_token(officer)
 
 
 @router.get("/me", response_model=OfficerResponse)
-def get_me(officer: OfficerUser = Depends(require_officer)):
+def get_me(officer: OfficerUser = Depends(signed_in_officer)):
     """Get current officer's profile."""
-    return officer
+    result = OfficerResponse.model_validate(officer)
+    result.two_step_required = site.get("two_step_required")
+    return result
 
 
-@router.post("/change-password")
-def change_password(payload: PasswordChange, db: Session = Depends(get_db), officer: OfficerUser = Depends(require_officer)):
-    """Change your own password."""
+@router.post("/change-password", response_model=Token)
+def change_password(payload: PasswordChange, db: Session = Depends(get_db), officer: OfficerUser = Depends(signed_in_officer)):
+    """Change your own password. Every other session is signed out."""
     if not _verify_password(payload.current_password, officer.hashed_password):
         raise HTTPException(400, "Your current password is incorrect.")
+    if payload.new_password == payload.current_password:
+        raise HTTPException(400, "Choose a password you have not used here before.")
     officer.hashed_password = _hash_password(payload.new_password)
-    db.add(AuditLog(id=str(uuid.uuid4()), action="PASSWORD_CHANGED", actor=officer.username, actor_id=officer.id))
+    officer.must_change_password, officer.token_version = False, (officer.token_version or 0) + 1
+    _log(db, "PASSWORD_CHANGED", officer)
+    db.commit()
+    return _officer_token(officer)
+
+
+@router.post("/sign-out-everywhere", response_model=Token)
+def sign_out_everywhere(db: Session = Depends(get_db), officer: OfficerUser = Depends(signed_in_officer)):
+    """End every session except this one."""
+    officer.token_version = (officer.token_version or 0) + 1
+    _log(db, "SIGNED_OUT_EVERYWHERE", officer)
+    db.commit()
+    return _officer_token(officer)
+
+
+# ─── Two-step sign-in ─────────────────────────────────────────────────────────
+
+class CodeRequest(BaseModel):
+    code: str = Field(..., max_length=20)
+
+
+class PasswordRequest(BaseModel):
+    password: str
+
+
+@router.post("/two-step/start")
+def start_two_step(body: PasswordRequest, db: Session = Depends(get_db), officer: OfficerUser = Depends(signed_in_officer)):
+    """Create a secret for the authenticator app. It takes effect after the first correct code."""
+    if not _verify_password(body.password, officer.hashed_password):
+        raise HTTPException(400, "Your password is incorrect.")
+    if officer.totp_enabled:
+        raise HTTPException(409, "Two-step sign-in is already on.")
+    officer.totp_secret, officer.totp_last_step = totp.new_secret(), None
+    db.commit()
+    return {"secret": officer.totp_secret, "qr": totp.qr_svg(totp.setup_uri(officer.totp_secret, officer.username, settings.app_name))}
+
+
+@router.post("/two-step/confirm")
+def confirm_two_step(body: CodeRequest, db: Session = Depends(get_db), officer: OfficerUser = Depends(signed_in_officer)):
+    if officer.totp_enabled or not officer.totp_secret:
+        raise HTTPException(409, "Start the setup again.")
+    step = totp.matching_step(officer.totp_secret, body.code, None)
+    if not step:
+        raise HTTPException(400, "That code is not correct. Check that the time on your phone is set automatically.")
+    codes = totp.recovery_codes()
+    officer.totp_enabled, officer.totp_last_step, officer.recovery_codes = True, step, [totp.hash_code(c) for c in codes]
+    _log(db, "TWO_STEP_ON", officer)
+    db.commit()
+    return {"recovery_codes": codes}
+
+
+@router.post("/two-step/off")
+def turn_off_two_step(body: PasswordRequest, db: Session = Depends(get_db), officer: OfficerUser = Depends(signed_in_officer)):
+    if site.get("two_step_required"):
+        raise HTTPException(409, "Two-step sign-in is required for every officer here.")
+    if not _verify_password(body.password, officer.hashed_password):
+        raise HTTPException(400, "Your password is incorrect.")
+    officer.totp_enabled, officer.totp_secret, officer.recovery_codes = False, None, None
+    _log(db, "TWO_STEP_OFF", officer)
     db.commit()
     return {"success": True}
 
@@ -309,6 +393,7 @@ def create_officer(
         department=payload.department,
         phone=payload.phone,
         role=payload.role,
+        must_change_password=True,
     )
     db.add(officer)
     db.add(AuditLog(
@@ -328,8 +413,11 @@ def list_officers(
     db: Session = Depends(get_db),
     officer: OfficerUser = Depends(require_officer),
 ):
-    """List all active officers (accessible to all officers)."""
-    return db.query(OfficerUser).filter(OfficerUser.is_active == True).all()
+    """Active officers. Administrators also see deactivated accounts."""
+    query = db.query(OfficerUser)
+    if officer.role != "admin":
+        query = query.filter(OfficerUser.is_active == True)
+    return query.order_by(OfficerUser.is_active.desc(), OfficerUser.full_name).all()
 
 
 @router.put("/officers/{officer_id}/deactivate")
@@ -345,6 +433,7 @@ def deactivate_officer(
     if target.id == admin.id:
         raise HTTPException(400, "Cannot deactivate your own account.")
     target.is_active = False
+    target.token_version = (target.token_version or 0) + 1
     db.add(AuditLog(
         id=str(uuid.uuid4()),
         action="OFFICER_DEACTIVATED",
@@ -354,6 +443,37 @@ def deactivate_officer(
     ))
     db.commit()
     return {"success": True, "message": f"Officer {target.username} deactivated."}
+
+
+def _other_officer(officer_id: str, admin: OfficerUser, db: Session) -> OfficerUser:
+    target = db.get(OfficerUser, officer_id)
+    if not target:
+        raise HTTPException(404, "Officer not found.")
+    if target.id == admin.id:
+        raise HTTPException(400, "Use My account to change your own sign-in.")
+    return target
+
+
+@router.post("/officers/{officer_id}/reset")
+def reset_officer_access(officer_id: str, db: Session = Depends(get_db), admin: OfficerUser = Depends(require_admin)):
+    """For a lost phone or forgotten password: a one-time password, two-step off, all sessions ended."""
+    target = _other_officer(officer_id, admin, db)
+    password = secrets.token_urlsafe(12)
+    target.hashed_password, target.must_change_password = _hash_password(password), True
+    target.totp_enabled, target.totp_secret, target.recovery_codes = False, None, None
+    target.failed_logins, target.locked_until, target.token_version = 0, None, (target.token_version or 0) + 1
+    _log(db, "OFFICER_ACCESS_RESET", admin, target_officer=target.username)
+    db.commit()
+    return {"temporary_password": password}
+
+
+@router.put("/officers/{officer_id}/reactivate")
+def reactivate_officer(officer_id: str, db: Session = Depends(get_db), admin: OfficerUser = Depends(require_admin)):
+    target = _other_officer(officer_id, admin, db)
+    target.is_active = True
+    _log(db, "OFFICER_REACTIVATED", admin, target_officer=target.username)
+    db.commit()
+    return {"success": True}
 
 
 # ─── Contact verification (one-time passwords) ───────────────────────────────
@@ -425,7 +545,7 @@ def _send_sms(phone: str, otp: str) -> bool:
 
 
 def _otp_email(otp: str) -> str:
-    return layout("Verify your email address", f"""<p style="margin:0 0 14px;font-size:14px;line-height:1.6">Enter this code to continue filing your complaint. It is valid for 5 minutes.</p>
+    return layout("Verify your email address", f"""<p style="margin:0 0 14px;font-size:14px;line-height:1.6">Enter this code to continue. It is valid for 5 minutes.</p>
 <p style="margin:0 0 18px;font-size:30px;font-weight:700;letter-spacing:6px;color:#16324f">{otp}</p>
 <p style="margin:0;font-size:13px;line-height:1.6;color:#5b6675">Do not share this code with anyone, including anyone who says they are from the police. If you did not ask for it, ignore this message.</p>""")
 
@@ -446,7 +566,7 @@ def send_otp(body: SendOTPRequest):
             sent = mailer.send(identifier, f"Your verification code for {settings.app_name}", _otp_email(otp))[0]
         else:
             sent = settings.debug
-        failure = "Our email service is not working at the moment, so we cannot send your code. This is not a problem with your address. Please try again later, or report at cybercrime.gov.in or on 1930."
+        failure = f"Our email service is not working at the moment, so we cannot send your code. This is not a problem with your address. Please try again later, or report at cybercrime.gov.in or on {site.get('helpline_number')}."
     else:
         sent = _send_sms(identifier, otp) if settings.sms_enabled else settings.debug
         failure = "We could not send the SMS. Phone verification is optional; please continue with email."

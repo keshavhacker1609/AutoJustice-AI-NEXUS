@@ -1,23 +1,26 @@
 """Complaint submission, public tracking, and officer access to reports and evidence."""
 import logging
+import mimetypes
 import secrets
 import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import List, Optional
+from urllib.parse import quote
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
-from sqlalchemy import or_
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session, selectinload
 
-from config import FIR_PATH, UPLOAD_PATH, settings
+from config import FIR_PATH, settings
 from database import get_db
 from middleware.rate_limiter import client_ip
-from models.db_models import AuditLog, CaseNote, EvidenceFile, OfficerUser, Report
+from models.db_models import AuditLog, CaseMessage, CaseNote, Citizen, EvidenceFile, OfficerUser, Report
 from models.schemas import PublicCaseStatus, ReportListItem, ReportResponse, SubmissionReceipt, _utc_iso
-from routers.auth import case_token, read_case_token, require_editor, require_officer, verified_contact
-from services import pipeline
+from routers import citizen as citizens
+from routers.auth import _decode_token, case_token, read_case_token, require_editor, require_officer, verified_contact
+from services import identity as identities, pipeline, storage
 from services.ai_triage_service import REPORTED_TYPES
 from services.hash_service import HashService
 from services.upload_check import kind_of, problem_with
@@ -48,7 +51,16 @@ def list_item(r: Report) -> ReportListItem:
         is_flagged_fake=bool(r.is_flagged_fake), fake_recommendation=r.fake_recommendation, fake_flags=r.fake_flags,
         authenticity_score=r.authenticity_score, forensics_tamper_score=r.forensics_tamper_score, reporter_trust_score=r.reporter_trust_score,
         assigned_officer=r.assigned_officer, evidence_count=len(r.evidence_files), digilocker_verified=bool(r.digilocker_verified),
-        is_priority=bool(r.is_priority), has_report=bool(r.fir_path))
+        is_priority=bool(r.is_priority), has_report=bool(r.fir_path), registered=r.registered_at is not None, due_at=r.due_at,
+        responded=r.responded_at is not None, unread_messages=sum(m.from_citizen and m.read_at is None for m in r.messages))
+
+
+# What officers work on: confirmed complainants, and urgent cases that must not wait for the identity check.
+IN_SCOPE = or_(Report.registered_at.isnot(None), Report.risk_level == "HIGH")
+
+
+def overdue_condition():
+    return and_(Report.due_at < datetime.utcnow(), Report.responded_at.is_(None), Report.status.notin_(("CLOSED", "ARCHIVED")))
 
 
 # --- Submission --------------------------------------------------------------
@@ -59,7 +71,8 @@ async def submit_report(
     background_tasks: BackgroundTasks,
     complainant_name: str = Form(..., min_length=2, max_length=255),
     incident_description: str = Form(...),
-    otp_session_token: str = Form(...),
+    consent: bool = Form(...),
+    otp_session_token: Optional[str] = Form(None),
     phone_otp_token: Optional[str] = Form(None),
     digilocker_session_token: Optional[str] = Form(None),
     complainant_phone: Optional[str] = Form(None, max_length=20),
@@ -68,14 +81,19 @@ async def submit_report(
     incident_date: Optional[str] = Form(None, max_length=50),
     incident_location: Optional[str] = Form(None, max_length=500),
     evidence_files: List[UploadFile] = File(default=[]),
+    authorization: str = Header(default=""),
     db: Session = Depends(get_db),
 ):
     """Accept a complaint and return a receipt at once; analysis continues in the background."""
+    if not consent:
+        raise HTTPException(400, "Please confirm the declaration before filing.")
     # The contact details stored are the ones that were verified, not whatever the form says.
-    email = verified_contact(otp_session_token, "email")
+    citizen = _signed_in_citizen(authorization, db)
+    email = citizen.email if citizen else verified_contact(otp_session_token, "email")
     if not email:
         raise HTTPException(401, "Your email verification has expired. Please verify your email again.")
-    phone = verified_contact(phone_otp_token, "sms") or (complainant_phone or "").strip() or None
+    checked_phone = verified_contact(phone_otp_token, "sms") or (citizen.phone if citizen and citizen.phone_verified_at else None)
+    phone = checked_phone or (complainant_phone or "").strip() or None
 
     description = incident_description.strip()
     if len(description) < 20:
@@ -120,15 +138,17 @@ async def submit_report(
         report.digilocker_name, report.digilocker_dob, report.digilocker_gender = identity["name"], identity["dob"], identity["gender"]
         report.digilocker_aadhaar_suffix, report.digilocker_method = identity["aadhaar_suffix"], identity["verification_method"]
         report.citizen_verification_id = identity["id"]
-    db.add(report)
-    db.flush()
-
     written = []
     try:
         for upload, content in accepted:
             stored = f"{uuid.uuid4()}{Path(upload.filename).suffix.lower()}"
-            (UPLOAD_PATH / stored).write_bytes(content)
-            written.append(UPLOAD_PATH / stored)
+            storage.save(stored, content, db)
+            written.append(stored)
+        citizen = citizen or citizens.get_or_create(db, email)
+        _update_citizen(citizen, report, checked_phone, identity)
+        db.add(report)
+        db.flush()
+        for (upload, content), stored in zip(accepted, written):
             db.add(EvidenceFile(
                 id=str(uuid.uuid4()), report_id=report.id, original_filename=Path(upload.filename).name[:255], stored_filename=stored,
                 file_type=kind_of(upload.filename), file_size_bytes=len(content), mime_type=(upload.content_type or "")[:100],
@@ -139,8 +159,8 @@ async def submit_report(
         db.commit()
     except Exception:
         db.rollback()
-        for path in written:
-            path.unlink(missing_ok=True)
+        for stored in written:
+            storage.delete(stored)
         raise
     db.refresh(report)
 
@@ -150,7 +170,31 @@ async def submit_report(
     background_tasks.add_task(pipeline.process_report, report.id, frequency_note if frequent else "")
     return SubmissionReceipt(
         id=report.id, case_number=report.case_number, created_at=report.created_at, status=report.status, content_hash=report.content_hash,
-        files_accepted=[Path(u.filename).name for u, _ in accepted], files_rejected=rejected, access_token=case_token(report.id))
+        files_accepted=[Path(u.filename).name for u, _ in accepted], files_rejected=rejected, access_token=case_token(report.id),
+        citizen_token=citizens.issue_token(citizen), outstanding=identities.outstanding(citizen))
+
+
+def _signed_in_citizen(authorization: str, db: Session) -> Optional[Citizen]:
+    payload = _decode_token(authorization.removeprefix("Bearer ").strip()) if authorization else None
+    citizen = db.get(Citizen, payload["citizen"]) if payload and payload.get("citizen") else None
+    return citizen if citizen and payload.get("v") == (citizen.token_version or 0) else None
+
+
+def _update_citizen(citizen: Citizen, report: Report, phone: Optional[str], digilocker: Optional[dict]) -> None:
+    now = datetime.utcnow()
+    if citizen.identity_status in ("PENDING", "VERIFIED"):
+        report.complainant_name = citizen.full_name or report.complainant_name       # the name that was checked
+    else:
+        citizen.full_name = report.complainant_name
+        if digilocker:
+            citizen.identity_status, citizen.identity_type, citizen.identity_decided_at = "VERIFIED", "digilocker", now
+            citizen.identity_decided_by = "DigiLocker"
+            citizen.full_name = citizen.identity_name = report.complainant_name = digilocker["name"] or report.complainant_name
+    citizen.address = report.complainant_address or citizen.address
+    if phone and not citizen.phone_verified_at:
+        citizen.phone, citizen.phone_verified_at = phone, now
+    citizen.consent_version, citizen.consent_at = citizens.CONSENT_VERSION, now
+    report.citizen = citizen
 
 
 def _verified_identity(token: Optional[str], db: Session) -> Optional[dict]:
@@ -185,7 +229,7 @@ def track_case(case_number: str, db: Session = Depends(get_db)):
     report = _by_case_number(case_number, db)
     notes = db.query(CaseNote).filter(CaseNote.report_id == report.id, CaseNote.is_internal.is_(False)).order_by(CaseNote.created_at).all()
     return PublicCaseStatus(
-        case_number=report.case_number, created_at=report.created_at, updated_at=report.updated_at, status=report.status,
+        case_number=report.case_number, created_at=report.created_at, updated_at=report.updated_at, status=report.status, registered=report.registered_at is not None,
         station=report.forwarded_to_station or settings.station_name, officer_assigned=bool(report.assigned_officer_id),
         evidence_count=len(report.evidence_files), public_notes=[{"text": n.note_text, "created_at": _utc_iso(n.created_at)} for n in notes])
 
@@ -207,11 +251,20 @@ def list_reports(
     response: Response,
     limit: int = 50, offset: int = 0,
     q: Optional[str] = None, risk_level: Optional[str] = None, status: Optional[str] = None, category: Optional[str] = None,
+    view: str = "main", overdue: bool = False, unread: bool = False,
     needs_review: bool = False, edited_evidence: bool = False, mine: bool = False, has_report: bool = False,
     db: Session = Depends(get_db), officer: OfficerUser = Depends(require_officer),
 ):
     """Case list, newest first with priority cases on top. Total count is in X-Total-Count."""
-    query = db.query(Report).options(selectinload(Report.evidence_files))
+    query = db.query(Report).options(selectinload(Report.evidence_files), selectinload(Report.messages))
+    if view == "awaiting":
+        query = query.filter(Report.registered_at.is_(None), Report.status.notin_(("CLOSED", "ARCHIVED")))
+    elif view != "all" and not (q and q.strip()):       # a search looks everywhere
+        query = query.filter(IN_SCOPE)
+    if overdue:
+        query = query.filter(overdue_condition())
+    if unread:
+        query = query.filter(Report.messages.any(and_(CaseMessage.from_citizen.is_(True), CaseMessage.read_at.is_(None))))
     if q and q.strip():
         term = "%" + q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
         query = query.filter(or_(*(column.ilike(term, escape="\\") for column in (
@@ -242,20 +295,28 @@ def get_report(report_id: str, db: Session = Depends(get_db), officer: OfficerUs
     report = get_report_or_404(report_id, db)
     db.add(AuditLog(id=str(uuid.uuid4()), report_id=report.id, action="CASE_VIEWED", actor=officer.username, actor_id=officer.id))
     db.commit()
-    return ReportResponse.model_validate(report)
+    result, person = ReportResponse.model_validate(report), report.citizen
+    if person:
+        result.complainant = {
+            "identity": person.identity_status, "document": identities.DOCUMENTS.get(person.identity_type, (person.identity_type,))[0], "last4": person.identity_last4,
+            "confirmed_by": person.identity_decided_by if person.identity_status == "VERIFIED" else None, "email_verified": bool(person.email_verified_at),
+            "phone_verified": bool(person.phone_verified_at) and person.phone == report.complainant_phone, "outstanding": identities.outstanding(person),
+            "other_complaints": db.query(Report).filter(Report.citizen_id == person.id, Report.id != report.id).count()}
+    return result
 
 
 @router.get("/{report_id}/evidence/{evidence_id}")
 def get_evidence(report_id: str, evidence_id: str, db: Session = Depends(get_db), officer: OfficerUser = Depends(require_officer)):
     """Original evidence file, exactly as received."""
     item = db.query(EvidenceFile).filter(EvidenceFile.id == evidence_id, EvidenceFile.report_id == report_id).first()
-    path = UPLOAD_PATH / item.stored_filename if item else None
-    if not path or not path.exists():
+    data = storage.load(item.stored_filename) if item else None
+    if data is None:
         raise HTTPException(404, "Evidence file not found.")
     db.add(AuditLog(id=str(uuid.uuid4()), report_id=report_id, action="EVIDENCE_OPENED", actor=officer.username, actor_id=officer.id,
                     details={"file": item.original_filename}))
     db.commit()
-    return FileResponse(path, filename=item.original_filename, headers={"X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox"})
+    return Response(data, media_type=mimetypes.guess_type(item.original_filename)[0] or "application/octet-stream", headers={
+        "Content-Disposition": f"attachment; filename*=UTF-8''{quote(item.original_filename)}", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox"})
 
 
 @router.get("/{report_id}/fir/download")
@@ -280,7 +341,7 @@ def generate_report_pdf(report_id: str, db: Session = Depends(get_db), officer: 
         db.rollback()
         logger.exception("PDF generation failed for %s", report.case_number)
         raise HTTPException(500, "The report could not be generated.")
-    if report.status in ("PENDING", "TRIAGED"):
+    if report.registered_at and report.status in ("PENDING", "TRIAGED"):
         report.status = "COMPLAINT_REGISTERED"
     db.add(AuditLog(id=str(uuid.uuid4()), report_id=report.id, action="REPORT_GENERATED", actor=officer.username, actor_id=officer.id))
     db.commit()
@@ -293,11 +354,11 @@ def verify_evidence_integrity(report_id: str, db: Session = Depends(get_db), off
     report = get_report_or_404(report_id, db)
     results = []
     for item in report.evidence_files:
-        path = UPLOAD_PATH / item.stored_filename
-        if not path.exists():
+        data = storage.load(item.stored_filename)
+        if data is None:
             results.append({"file": item.original_filename, "status": "FILE_MISSING", "stored_hash": item.sha256_hash})
             continue
-        current = HashService.hash_file(path)
+        current = HashService.hash_bytes(data)
         results.append({"file": item.original_filename, "status": "INTACT" if current == item.sha256_hash else "TAMPERED",
                         "stored_hash": item.sha256_hash, "current_hash": current})
     intact = all(r["status"] == "INTACT" for r in results)

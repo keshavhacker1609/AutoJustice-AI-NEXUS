@@ -21,19 +21,18 @@
   <section class="panel" id="result" hidden aria-live="polite">
     <p class="muted" style="margin:0">Case number</p>
     <p class="case-number" id="case"></p>
-    <ol class="timeline" id="timeline"></ol>
+    <div id="timeline"></div>
     <dl class="facts" id="facts"></dl>
     <div id="notes" hidden><h3 style="margin-top:20px">Messages from the police station</h3><div id="noteList"></div></div>
   </section>
-  <p class="small muted">To add information or ask about a case, contact the police station and quote the case number. For financial fraud call 1930.</p>
+  <p class="small muted">To add evidence or write to the officer, <a href="/account">sign in to your complaints</a>. For financial fraud call {{ helpline }}.</p>
 </main>
 {% include "_footer.html" %}
-<script>
+<script type="module">
+  import { initI18n } from '/static/js/i18n.js';
+  import { stageLine } from '/static/js/stages.js';
+  initI18n();
   const $ = (id) => document.getElementById(id);
-  const STEPS = [
-    [['PENDING', 'PROCESSING'], 'Received'], [['TRIAGED', 'COMPLAINT_REGISTERED'], 'Waiting for an officer to review'],
-    [['UNDER_INVESTIGATION'], 'Under investigation'], [['CLOSED'], 'Closed'],
-  ];
   const when = (value) => new Date(value).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
   const make = (tag, text, className = '') => Object.assign(document.createElement(tag), { textContent: text, className });
 
@@ -56,11 +55,7 @@
 
   function show(data) {
     $('case').textContent = data.case_number;
-    const transferred = data.status === 'ARCHIVED';
-    const current = STEPS.findIndex(([keys]) => keys.includes(data.status));
-    $('timeline').replaceChildren(...(transferred
-      ? [make('li', 'Received', 'done'), make('li', 'Transferred to ' + data.station, 'current')]
-      : STEPS.map(([, label], i) => make('li', label, i < current ? 'done' : i === current ? 'current' : ''))));
+    $('timeline').replaceChildren(stageLine(data));
     const facts = [['Received', when(data.created_at)], ['Last updated', when(data.updated_at || data.created_at)], ['Police station', data.station],
       ['Officer assigned', data.officer_assigned ? 'Yes' : 'Not yet'], ['Evidence files', String(data.evidence_count)]];
     $('facts').replaceChildren(...facts.flatMap(([k, v]) => [make('dt', k), make('dd', v)]));
@@ -72,6 +67,5 @@
   $('form').addEventListener('submit', (e) => { e.preventDefault(); track(); });
   if ($('number').value) track();
 </script>
-<script type="module">import { initI18n } from '/static/js/i18n.js'; initI18n();</script>
 </body>
 </html>
